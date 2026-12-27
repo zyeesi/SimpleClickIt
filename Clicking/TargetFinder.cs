@@ -11,6 +11,7 @@ internal sealed class TargetFinder(GameController gameController, SimpleClickItS
     private readonly ItemDataCache _itemData = new(gameController);
     private MechanicMatcher _matcher = new([], _ => []);
     private int _revision = -1;
+    private bool _followsEssenceHelper;
 
     /// <summary>Where .ifl files are looked for.</summary>
     public string FiltersFolder { get; init; } = "";
@@ -98,11 +99,12 @@ internal sealed class TargetFinder(GameController gameController, SimpleClickItS
 
     private MechanicMatcher Matcher()
     {
-        if (_revision != store.Revision)
+        if (_revision != store.Revision || _followsEssenceHelper != settings.UseEssenceHelperBridge.Value)
         {
             _revision = store.Revision;
+            _followsEssenceHelper = settings.UseEssenceHelperBridge.Value;
             FilterErrors.Clear();
-            _matcher = new MechanicMatcher(store.Mechanics, LoadFilters);
+            _matcher = new MechanicMatcher(store.Mechanics, LoadFilters, _followsEssenceHelper);
         }
         return _matcher;
     }

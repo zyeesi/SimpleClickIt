@@ -1,14 +1,16 @@
 using SimpleClickIt.Clicking;
+using SimpleClickIt.Essences;
 using SimpleClickIt.Mechanics;
 
 namespace SimpleClickIt.UI;
 
-internal sealed class SettingsMenu(GameController gameController, SimpleClickItSettings settings, ClickGate gate, MechanicStore store, TargetFinder finder)
+internal sealed class SettingsMenu(GameController gameController, SimpleClickItSettings settings, ClickGate gate, MechanicStore store, TargetFinder finder,
+    EssenceHelperBridge essences)
 {
     /// <summary>Each step of a click takes a frame, so a click takes noticeably longer below this.</summary>
     private const int LowFps = 70;
 
-    private readonly MechanicsTab _mechanics = new(gameController, settings, store, finder);
+    private readonly MechanicsTab _mechanics = new(gameController, settings, store, finder, essences);
     private readonly PriorityTab _priority = new(settings, store);
 
     public void Draw()

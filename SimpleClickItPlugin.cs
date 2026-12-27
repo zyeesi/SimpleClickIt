@@ -33,11 +33,11 @@ public sealed class SimpleClickItPlugin : BaseSettingsPlugin<SimpleClickItSettin
         HudAreas hud = new(GameController);
         ButtonClicker buttons = new(mouse, hud, Settings);
         _finder = new TargetFinder(GameController, Settings, _store, new InventoryReader(GameController)) { FiltersFolder = Path.Combine(ConfigDirectory, "filters") };
-        _essences = new EssenceHelperBridge(() => GameController.PluginBridge);
+        _essences = new EssenceHelperBridge(Settings, () => GameController.PluginBridge, () => EssenceHelperBridge.IsPluginEnabled(PluginManager));
         _loop = new ClickLoop(GameController, Settings, gate, new LazyBlocker(GameController, Settings), mouse, hud, _finder, buttons, _essences,
             text => LogError(text));
         _overlay = new Overlay(GameController, Graphics, Settings);
-        _menu = new SettingsMenu(GameController, Settings, gate, _store, _finder);
+        _menu = new SettingsMenu(GameController, Settings, gate, _store, _finder, _essences);
         return true;
     }
 
@@ -50,6 +50,7 @@ public sealed class SimpleClickItPlugin : BaseSettingsPlugin<SimpleClickItSettin
     public override void Tick()
     {
         _store.SaveWhenIdle();
+        _essences.Update();
         _loop.Update();
     }
 
@@ -59,7 +60,12 @@ public sealed class SimpleClickItPlugin : BaseSettingsPlugin<SimpleClickItSettin
             _overlay.Draw(_loop.LazyPause, Settings.UseEssenceHelperBridge.Value ? _essences.Warning : null);
     }
 
-    public override void DrawSettings() => _menu.Draw();
+    public override void DrawSettings()
+    {
+        // Nothing is there to draw until the plugin has been turned on once.
+        _essences?.Update();
+        _menu?.Draw();
+    }
 
     public override void OnClose()
     {

@@ -75,7 +75,17 @@ The Priority tab sets what is clicked first. Each place down the list counts as 
 
 ## Essences
 
-By default, essences are simply opened. With **[EssenceHelper](https://github.com/zyeesi/EssenceHelper)** installed, you can turn on the EssenceHelper bridge in the Mechanics tab. SimpleClickIt then follows its advice: use an Exalted Orb, use a Vaal Orb, open the essence or leave it alone. With the bridge on and EssenceHelper missing, essences are not clicked.
+By default, essences are simply opened. With **[EssenceHelper](https://github.com/zyeesi/EssenceHelper)** installed, you can turn on the EssenceHelper bridge in the Mechanics tab. SimpleClickIt then follows its advice, and you choose which of it in the Click and Don't Click columns:
+
+| | When EssenceHelper says so |
+|---|---|
+| **Exalt Monolith** | Uses an Exalted Orb |
+| **Vaal Monolith** | Uses a Vaal Orb |
+| **Release Monster** | Releases the monster |
+
+An essence whose next step is in Don't Click is left to you. These three replace what is listed under Essences while the bridge is on, and that comes back unchanged when it is off.
+
+The bridge needs EssenceHelper to be enabled and running, and turns itself off after 3 seconds without it. Both plugins have to be up to date: this version works with version 2 of EssenceHelper's bridge.
 
 ## Files
 

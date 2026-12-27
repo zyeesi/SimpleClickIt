@@ -98,10 +98,11 @@ internal sealed class ClickLoop(GameController gameController, SimpleClickItSett
             }
         }
 
-        int pause = !clicked ? IdleMs : mode == ClickMode.Lazy ? settings.LazyModeClickLimiting.Value : settings.ClickFrequencyTarget.Value;
-        _nextPassAt = Environment.TickCount64 + pause;
+        _nextPassAt = Environment.TickCount64 + (clicked ? ClickDelay(mode) : IdleMs);
         return clicked;
     }
+
+    private int ClickDelay(ClickMode mode) => mode == ClickMode.Lazy ? settings.LazyModeClickLimiting.Value : settings.ClickFrequencyTarget.Value;
 
     private async SyncTask<bool> ClickNext(ClickMode mode)
     {
@@ -168,26 +169,22 @@ internal sealed class ClickLoop(GameController gameController, SimpleClickItSett
         bool followsAdvice = target.Mechanic.Kind == MechanicKind.Essences && settings.UseEssenceHelperBridge.Value;
         if (followsAdvice)
         {
-            if (essences.Next(target.Id, out string reason) is not { } step)
+            if (essences.Next(target.Id) is not { } step)
                 return null;
-            if (step != EssenceStep.Open)
+            if (EssenceHelperBridge.OrbFor(step) is { } orb)
             {
-                if (EssenceHelperBridge.OrbFor(step) is { } orb)
+                string? failure = await buttons.ClickByIcon(target, orb.Icon, orb.Name, () => canClick() && essences.CanStillTake(target.Id, step));
+                if (failure == null)
                 {
-                    string? failure = await buttons.ClickByIcon(target, orb.Icon, orb.Name, () => canClick() && essences.Read(target.Id).Step == step);
-                    if (failure == null)
-                    {
-                        essences.Clicked(target.Id, step);
-                        return true;
-                    }
-                    reason = $"could not click the {orb.Name}: {failure}";
+                    essences.Clicked(target.Id, step, ClickDelay(mode));
+                    return true;
                 }
-                essences.Hold(target.Id, reason);
+                essences.Hold(target.Id, $"could not click the {orb.Name}: {failure}");
                 return false;
             }
         }
 
-        return await Open(target, cursor, mode, () => canClick() && (!followsAdvice || essences.Read(target.Id).Step == EssenceStep.Open));
+        return await Open(target, cursor, mode, () => canClick() && (!followsAdvice || essences.CanStillTake(target.Id, EssenceStep.Open)));
     }
 
     private async SyncTask<bool?> Open(ClickTarget target, Vector2 cursor, ClickMode mode, Func<bool> canClick)

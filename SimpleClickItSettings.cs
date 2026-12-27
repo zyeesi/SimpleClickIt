@@ -72,4 +72,9 @@ public sealed class SimpleClickItSettings : ISettings
     // Mechanics
     public RangeNode<int> MechanicPriorityDistancePenalty { get; set; } = new(25, 0, 100);
     public ToggleNode UseEssenceHelperBridge { get; set; } = new(false);
+
+    // While the bridge is on, these replace the entries of the Essences mechanic, which stay as they are.
+    public ToggleNode EssenceHelperExalt { get; set; } = new(true);
+    public ToggleNode EssenceHelperCorrupt { get; set; } = new(true);
+    public ToggleNode EssenceHelperRelease { get; set; } = new(true);
 }

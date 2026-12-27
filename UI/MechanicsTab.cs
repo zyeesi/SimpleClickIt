@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using SimpleClickIt.Clicking;
+using SimpleClickIt.Essences;
 using SimpleClickIt.Mechanics;
 
 namespace SimpleClickIt.UI;
@@ -9,7 +10,8 @@ namespace SimpleClickIt.UI;
 /// What to click, in two columns. A mechanic is in the Click column while any of its entries is on, and in the Don't Click column
 /// while any is off. Opened, it is in both, and lists its entries by section below.
 /// </summary>
-internal sealed class MechanicsTab(GameController gameController, SimpleClickItSettings settings, MechanicStore store, TargetFinder finder)
+internal sealed class MechanicsTab(GameController gameController, SimpleClickItSettings settings, MechanicStore store, TargetFinder finder,
+    EssenceHelperBridge essences)
 {
     private readonly MechanicEditor _editor = new(gameController, store, finder);
     private readonly ProfilePanel _profiles = new(store);
@@ -21,6 +23,14 @@ internal sealed class MechanicsTab(GameController gameController, SimpleClickItS
     private int? _rowsAbove;
 
     private readonly HashSet<(string MechanicId, string Section)> _closedSections = [];
+
+    // What to follow of EssenceHelper's advice. Listed instead of the entries of Essences while its bridge is on.
+    private readonly (MechanicEntry Row, ToggleNode Setting)[] _essenceHelperRows =
+    [
+        (new() { Name = "Exalt Monolith", Description = "Uses an Exalted Orb when EssenceHelper says so. When this is off, those essences are left to you.\n\nTo never get this advice, turn on Corrupt only in EssenceHelper." }, settings.EssenceHelperExalt),
+        (new() { Name = "Vaal Monolith", Description = "Uses a Vaal Orb when EssenceHelper says so. When this is off, those essences are left to you." }, settings.EssenceHelperCorrupt),
+        (new() { Name = "Release Monster", Description = "Releases the monster once EssenceHelper says no orb is worth using. When this is off, those essences are left to you." }, settings.EssenceHelperRelease)
+    ];
 
     // Changes are made after the table is drawn, because they move rows from one column to the other.
     private Action? _change;
@@ -48,6 +58,8 @@ internal sealed class MechanicsTab(GameController gameController, SimpleClickItS
         if (Widgets.ConfirmButton("Reset Defaults", "MechanicsReset", "Put every built-in mechanic back to how it was? Your own mechanics stay as they are."))
         {
             store.ResetToDefaults();
+            if (settings.UseEssenceHelperBridge.Value)
+                Array.ForEach(_essenceHelperRows, item => item.Setting.Value = true);
             _editor.Close();
             _expanded = null;
         }
@@ -154,11 +166,11 @@ internal sealed class MechanicsTab(GameController gameController, SimpleClickItS
         bool open = mechanic == _expanded;
         Widgets.Bar(open ? Widgets.OpenMechanicBar : Widgets.MechanicBar, ImGui.GetStyle().CellPadding.X);
         // A search leaves out what it did not find, and that is not moved either.
-        string moveTip = mechanic.Entries.TrueForAll(entry => IsFound(mechanic, entry)) ? "Move entire mechanic" : "Move what the search found in this mechanic";
+        string moveTip = EntriesOf(mechanic).TrueForAll(entry => IsFound(mechanic, entry)) ? "Move entire mechanic" : "Move what the search found in this mechanic";
         (bool moved, bool clicked) = Widgets.TransferRow($"{mechanic.Name} [v]", $"{mechanic.Id}{inClick}", inClick, moveTip, mechanic.Description,
-            canMove: mechanic.Entries.Exists(entry => entry.Enabled == inClick && IsFound(mechanic, entry)));
+            canMove: EntriesOf(mechanic).Exists(entry => entry.Enabled == inClick && IsFound(mechanic, entry)));
         if (moved)
-            Move(mechanic, mechanic.Entries.Where(entry => IsFound(mechanic, entry)), !inClick);
+            Move(mechanic, EntriesOf(mechanic).Where(entry => IsFound(mechanic, entry)), !inClick);
         if (clicked)
             _change = () => Expand(open ? null : mechanic, inClick);
     }
@@ -167,27 +179,50 @@ internal sealed class MechanicsTab(GameController gameController, SimpleClickItS
 
     private void DrawOpened(Mechanic mechanic)
     {
+        List<MechanicEntry> entries = EntriesOf(mechanic);
+        bool followsEssenceHelper = FollowsEssenceHelper(mechanic);
         ImGui.TableNextRow();
         // With all of it in Don't Click, its options are there as well.
-        ImGui.TableSetColumnIndex(mechanic.Entries.Count > 0 && !mechanic.Entries.Exists(entry => entry.Enabled) ? 1 : 0);
+        ImGui.TableSetColumnIndex(entries.Count > 0 && !entries.Exists(entry => entry.Enabled) ? 1 : 0);
         if (mechanic.Kind == MechanicKind.Essences)
+            DrawEssenceHelperToggle();
+        if (!followsEssenceHelper)
         {
-            Widgets.Toggle("Use EssenceHelper Bridge", settings.UseEssenceHelperBridge,
-                "Follows the advice of the EssenceHelper plugin: use an Exalted Orb, use a Vaal Orb, open it, or leave it alone. Without it, essences are just opened.");
-            if (settings.UseEssenceHelperBridge.Value)
-            {
-                Widgets.Text("EssenceHelper decides what to do with essences. Change its settings in the EssenceHelper plugin.", Widgets.HelpColor);
-                return;
-            }
+            if (ImGui.Button($"Edit##{mechanic.Id}"))
+                _change = () => _editor.Edit(mechanic);
+            DrawOptions(mechanic);
         }
-        if (ImGui.Button($"Edit##{mechanic.Id}"))
-            _change = () => _editor.Edit(mechanic);
-        DrawOptions(mechanic);
-        if (mechanic.Entries.Count == 0)
+        if (entries.Count == 0)
             Widgets.Text("There is nothing in it yet. Use Edit to add something.", Widgets.NoteColor);
 
-        foreach (IGrouping<string, MechanicEntry> section in mechanic.Entries.Where(entry => IsFound(mechanic, entry)).GroupBy(entry => entry.SectionName))
+        foreach (IGrouping<string, MechanicEntry> section in entries.Where(entry => IsFound(mechanic, entry)).GroupBy(entry => entry.SectionName))
             DrawSection(mechanic, section.Key, [.. section]);
+    }
+
+    private void DrawEssenceHelperToggle()
+    {
+        ImGui.BeginDisabled(!essences.IsAvailable);
+        Widgets.Checkbox("Use EssenceHelper Bridge", settings.UseEssenceHelperBridge.Value, value => _change = () =>
+        {
+            // The rows change with it, and can end up in other columns.
+            settings.UseEssenceHelperBridge.Value = value;
+            _rowsAbove = null;
+        }, "Follows EssenceHelper's advice on when to use an Exalted Orb, use a Vaal Orb, or release the monster. Without it, essences are just opened.");
+        ImGui.EndDisabled();
+        if (!essences.IsAvailable)
+            Widgets.Text("Requires EssenceHelper to be enabled and running.", Widgets.NoteColor);
+    }
+
+    private bool FollowsEssenceHelper(Mechanic mechanic) => mechanic.Kind == MechanicKind.Essences && settings.UseEssenceHelperBridge.Value;
+
+    /// <summary>What is listed under a mechanic.</summary>
+    private List<MechanicEntry> EntriesOf(Mechanic mechanic)
+    {
+        if (!FollowsEssenceHelper(mechanic))
+            return mechanic.Entries;
+        foreach ((MechanicEntry row, ToggleNode setting) in _essenceHelperRows)
+            row.Enabled = setting.Value;
+        return [.. _essenceHelperRows.Select(item => item.Row)];
     }
 
     private void DrawOptions(Mechanic mechanic)
@@ -210,7 +245,7 @@ internal sealed class MechanicsTab(GameController gameController, SimpleClickItS
         bool closed = _closedSections.Contains(key);
         int clickCount = entries.Count(entry => entry.Enabled);
         int dontClickCount = entries.Count - clickCount;
-        string moveTip = entries.Count == mechanic.Entries.Count(entry => entry.SectionName == name) ? "Move entire section" : "Move what the search found in this section";
+        string moveTip = entries.Count == EntriesOf(mechanic).Count(entry => entry.SectionName == name) ? "Move entire section" : "Move what the search found in this section";
         // Lines the name up with the text of the Edit button. In Don't Click it comes after the arrow.
         float textInset = ImGui.GetStyle().FramePadding.X;
         ImGui.TableNextRow();
@@ -258,6 +293,11 @@ internal sealed class MechanicsTab(GameController gameController, SimpleClickItS
     private void Move(Mechanic mechanic, IEnumerable<MechanicEntry> entries, bool enabled)
     {
         List<MechanicEntry> moved = [.. entries];
+        if (FollowsEssenceHelper(mechanic))
+        {
+            _change = () => Array.ForEach(_essenceHelperRows, item => item.Setting.Value = moved.Contains(item.Row) ? enabled : item.Setting.Value);
+            return;
+        }
         _change = () =>
         {
             moved.ForEach(entry => entry.Enabled = enabled);
@@ -267,9 +307,9 @@ internal sealed class MechanicsTab(GameController gameController, SimpleClickItS
 
     /// <summary>A mechanic without entries is listed in the Click column.</summary>
     private bool IsIn(Mechanic mechanic, bool click)
-        => mechanic.Entries.Count == 0 ? click : mechanic.Entries.Exists(entry => entry.Enabled == click && IsFound(mechanic, entry));
+        => EntriesOf(mechanic).Count == 0 ? click : EntriesOf(mechanic).Exists(entry => entry.Enabled == click && IsFound(mechanic, entry));
 
-    private bool IsFound(Mechanic mechanic) => Widgets.Matches(_search, mechanic.Name) || mechanic.Entries.Exists(entry => IsFound(mechanic, entry));
+    private bool IsFound(Mechanic mechanic) => Widgets.Matches(_search, mechanic.Name) || EntriesOf(mechanic).Exists(entry => IsFound(mechanic, entry));
 
     private bool IsFound(Mechanic mechanic, MechanicEntry entry) => Widgets.Matches(_search, mechanic.Name, entry.Name, entry.Section);
 }

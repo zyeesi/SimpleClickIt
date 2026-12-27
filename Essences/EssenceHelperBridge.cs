@@ -2,15 +2,26 @@ using ExileCore2.Shared.Helpers;
 
 namespace SimpleClickIt.Essences;
 
-internal enum EssenceStep { Unavailable, NotSeen, Wait, Leave, Open, Exalt, Corrupt }
+/// <summary>Unknown is an answer that this version does not know. It is left alone like Leave, but reported as what it is.</summary>
+internal enum EssenceStep { Unavailable, NotSeen, Wait, Leave, Unknown, Open, Exalt, Corrupt }
 
 /// <summary>
-/// Follows the EssenceHelper plugin's advice on essences: use an Exalted Orb, use a Vaal Orb, or open. EssenceHelper owns the
-/// decision, the inventory check and the wait after each orb. SimpleClickIt only finds and clicks what it names.
+/// Follows the EssenceHelper plugin's advice on essences: use an Exalted Orb, use a Vaal Orb, or release the monster. EssenceHelper
+/// owns the decision, the inventory check and the wait after each orb. SimpleClickIt only finds and clicks what it names.
 /// </summary>
-internal sealed class EssenceHelperBridge(Func<PluginBridge?> getPluginBridge, Func<long>? clock = null)
+/// <param name="isPluginEnabled">Whether EssenceHelper is loaded and turned on, or null while plugins are still being loaded.</param>
+internal sealed class EssenceHelperBridge(SimpleClickItSettings settings, Func<PluginBridge?> getPluginBridge, Func<bool?> isPluginEnabled,
+    Func<long>? clock = null)
 {
-    public const int InterfaceVersion = 1;
+    private readonly record struct Methods(
+        Func<long, (string Action, string Reason, double? ExpectedProfit)> GetAction,
+        Func<long, string, int?, int?, int?, bool> OrbClicked);
+
+    public const int InterfaceVersion = 2;
+
+    /// <summary>EssenceHelper may only be reloading. Essences are left alone for this long before the bridge turns itself off.</summary>
+    public const int LostGraceMs = 3_000;
+    private const int CheckEveryMs = 250;
 
     /// <summary>
     /// How long one essence may hold up clicking without an orb being clicked, and how long it is then passed over. Without this,
@@ -29,8 +40,13 @@ internal sealed class EssenceHelperBridge(Func<PluginBridge?> getPluginBridge, F
     private long _passedOverUntil;
     private string? _warning;
     private long _warningUntil;
+    private long _nextCheckAt;
+    private long? _lostSince;
 
     public string? Warning => _clock() < _warningUntil ? _warning : null;
+
+    /// <summary>Whether EssenceHelper is running and speaks the same version, as of the last <see cref="Update"/>.</summary>
+    public bool IsAvailable { get; private set; }
 
     /// <summary>The orb to click for a step, with the end of its icon's texture.</summary>
     public static (string Name, string Icon)? OrbFor(EssenceStep step) => step switch
@@ -40,26 +56,81 @@ internal sealed class EssenceHelperBridge(Func<PluginBridge?> getPluginBridge, F
         _ => null
     };
 
-    public (EssenceStep Step, string Reason) Read(long id)
+    public static bool? IsPluginEnabled(PluginManager? manager)
     {
         try
         {
-            PluginBridge? bridge = getPluginBridge();
-            if (bridge?.GetMethod<Func<int>>("EssenceHelper.InterfaceVersion") is not { } version)
-                return (EssenceStep.Unavailable, "EssenceHelper is missing, or too old to have the bridge");
-            if (version() != InterfaceVersion || bridge.GetMethod<Func<long, (string Action, string Reason)>>("EssenceHelper.GetAction") is not { } getAction)
-                return (EssenceStep.Unavailable, "EssenceHelper and SimpleClickIt versions do not match");
+            if (manager?.Plugins.Any(wrapper => wrapper.IsEnable && wrapper.Plugin?.GetType().FullName == "EssenceHelper.EssenceHelper") == true)
+                return true;
+            return manager?.AllPluginsLoaded == true ? false : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
 
-            (string action, string reason) = getAction(id);
-            return (action switch
+    /// <summary>Call this every frame. Turns the bridge off once EssenceHelper is gone.</summary>
+    public void Update()
+    {
+        long now = _clock();
+        if (now < _nextCheckAt)
+            return;
+        _nextCheckAt = now + CheckEveryMs;
+        IsAvailable = TryConnect(out _, out _);
+        if (IsAvailable || !settings.UseEssenceHelperBridge.Value || isPluginEnabled() == null)
+        {
+            _lostSince = null;
+            return;
+        }
+
+        _lostSince ??= now;
+        if (now - _lostSince < LostGraceMs)
+            return;
+        _lostSince = null;
+        settings.UseEssenceHelperBridge.Value = false;
+    }
+
+    private bool TryConnect(out Methods methods, out string problem)
+    {
+        methods = default;
+        problem = "EssenceHelper is not enabled and running";
+        try
+        {
+            if (isPluginEnabled() != true || getPluginBridge() is not { } bridge
+                || bridge.GetMethod<Func<int>>("EssenceHelper.InterfaceVersion") is not { } version)
+                return false;
+            problem = "EssenceHelper and SimpleClickIt versions do not match";
+            if (version() != InterfaceVersion
+                || bridge.GetMethod<Func<long, (string, string, double?)>>("EssenceHelper.GetAction") is not { } getAction
+                || bridge.GetMethod<Func<long, string, int?, int?, int?, bool>>("EssenceHelper.OrbClicked") is not { } orbClicked)
+                return false;
+            methods = new Methods(getAction, orbClicked);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private (EssenceStep Step, string Reason) Read(long id)
+    {
+        if (!TryConnect(out Methods methods, out string problem))
+            return (EssenceStep.Unavailable, problem);
+        try
+        {
+            (string action, string reason, _) = methods.GetAction(id);
+            return action switch
             {
-                "Exalt" => EssenceStep.Exalt,
-                "Corrupt" => EssenceStep.Corrupt,
-                "Open" => EssenceStep.Open,
-                "Wait" => EssenceStep.Wait,
-                "NotSeen" => EssenceStep.NotSeen,
-                _ => EssenceStep.Leave
-            }, reason);
+                "Exalt" => (EssenceStep.Exalt, reason),
+                "Corrupt" => (EssenceStep.Corrupt, reason),
+                "Open" => (EssenceStep.Open, reason),
+                "Wait" => (EssenceStep.Wait, reason),
+                "NotSeen" => (EssenceStep.NotSeen, reason),
+                "Leave" => (EssenceStep.Leave, reason),
+                _ => (EssenceStep.Unknown, $"EssenceHelper gave an unknown answer: '{action}' ({reason})")
+            };
         }
         catch (Exception)
         {
@@ -67,29 +138,48 @@ internal sealed class EssenceHelperBridge(Func<PluginBridge?> getPluginBridge, F
         }
     }
 
-    /// <summary>The next step on an essence, or null when it is left alone for now and must not hold up anything else.</summary>
-    public EssenceStep? Next(long id, out string reason)
+    /// <summary>Whether the player lets SimpleClickIt take this step. One that is off is left to the player.</summary>
+    private bool IsAllowed(EssenceStep step) => step switch
     {
-        (EssenceStep step, reason) = Read(id);
-        if (id == _passedOverId && _clock() < _passedOverUntil)
+        EssenceStep.Exalt => settings.EssenceHelperExalt.Value,
+        EssenceStep.Corrupt => settings.EssenceHelperCorrupt.Value,
+        EssenceStep.Open => settings.EssenceHelperRelease.Value,
+        _ => false
+    };
+
+    /// <summary>What to click on an essence, or null when there is nothing to click now and it must not hold up anything else.</summary>
+    public EssenceStep? Next(long id)
+    {
+        if (id == _passedOverId && _clock() < _passedOverUntil
+            || !IsAllowed(EssenceStep.Exalt) && !IsAllowed(EssenceStep.Corrupt) && !IsAllowed(EssenceStep.Open))
             return null;
-        if (step is not (EssenceStep.Leave or EssenceStep.Unavailable))
-            return step;
-        Warn(reason);
-        return null;
+        (EssenceStep step, string reason) = Read(id);
+        if (step is EssenceStep.Leave or EssenceStep.Unknown or EssenceStep.Unavailable)
+            Warn(reason);
+        return IsAllowed(step) ? step : null;
     }
 
-    public void Clicked(long id, EssenceStep step)
+    /// <summary>Whether a step is still the advice, and still wanted. Checked again right before each click.</summary>
+    public bool CanStillTake(long id, EssenceStep step) => settings.UseEssenceHelperBridge.Value && IsAllowed(step) && Read(id).Step == step;
+
+    /// <summary>Reports a click on an orb. If EssenceHelper does not note it, the essence is passed over for a while.</summary>
+    /// <param name="clickDelayMs">The time between two clicks, which is also how soon an orb without effect may be clicked again.</param>
+    public void Clicked(long id, EssenceStep step, int clickDelayMs)
     {
         _heldId = 0;
+        bool noted = false;
         try
         {
-            getPluginBridge()?.GetMethod<Action<long, string>>("EssenceHelper.OrbClicked")?.Invoke(id, step.ToString());
+            noted = TryConnect(out Methods methods, out _) && methods.OrbClicked(id, step.ToString(), clickDelayMs, null, null);
         }
         catch (Exception)
         {
-            Warn("EssenceHelper did not answer");
+            // Not noted.
         }
+
+        // Its next advice may not know about this orb, so give the game time to show what the orb did.
+        if (!noted)
+            PassOver(id);
     }
 
     /// <summary>Call this each time that an essence holds up clicking. After too long it is passed over for a while.</summary>
@@ -103,10 +193,11 @@ internal sealed class EssenceHelperBridge(Func<PluginBridge?> getPluginBridge, F
         if (now - _heldSince < MostHoldMs)
             return;
         _heldId = 0;
-        _passedOverId = id;
-        _passedOverUntil = now + PassOverMs;
+        PassOver(id);
         Warn(reason);
     }
+
+    private void PassOver(long id) => (_passedOverId, _passedOverUntil) = (id, _clock() + PassOverMs);
 
     private void Warn(string reason) => (_warning, _warningUntil) = ($"Essence: {reason}", _clock() + WarningMs);
 }
