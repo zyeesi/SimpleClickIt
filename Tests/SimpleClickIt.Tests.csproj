@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+    <!-- Test discovery must not look into the DLLs of the host. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);**\*.dll</DefaultItemExcludes>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SimpleClickIt.csproj" AdditionalProperties="Configuration=Debug" />
+    <Reference Include="ExileCore2" HintPath="$(exileCore2Package)\ExileCore2.dll" />
+    <Reference Include="GameOffsets2" HintPath="$(exileCore2Package)\GameOffsets2.dll" />
+    <Reference Include="ItemFilterLibrary" HintPath="$(exileCore2Package)\ItemFilterLibrary.dll" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(exileCore2Package)\Newtonsoft.Json.dll" />
+    <Reference Include="Microsoft.Build.Locator" HintPath="$(exileCore2Package)\Microsoft.Build.Locator.dll" />
+    <Reference Include="ProcessMemoryUtilities" HintPath="$(exileCore2Package)\ProcessMemoryUtilities.dll" />
+    <Reference Include="Hexa.NET.ImGui" HintPath="$(exileCore2Package)\Hexa.NET.ImGui.dll" />
+    <Reference Include="HexaGen.Runtime" HintPath="$(exileCore2Package)\HexaGen.Runtime.dll" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.8.0" />
+    <PackageReference Include="MSTest.TestAdapter" Version="3.1.1" />
+    <PackageReference Include="MSTest.TestFramework" Version="3.1.1" />
+    <PackageReference Include="FluentAssertions" Version="6.12.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+    <Using Include="FluentAssertions" />
+    <Using Include="System.Numerics" />
+    <Using Include="ExileCore2.Shared" />
+    <Using Include="ExileCore2.Shared.Enums" />
+    <Using Include="SimpleClickIt.Mechanics" />
+    <Using Include="SimpleClickIt.Clicking" />
+    <Using Include="SimpleClickIt.Essences" />
+  </ItemGroup>
+
+</Project>

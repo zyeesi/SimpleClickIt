@@ -1,0 +1,114 @@
+namespace SimpleClickIt.Clicking;
+
+/// <summary>What pauses lazy mode by itself: the grace period, sprinting, low life, energy shield or mana, monsters nearby, a ritual, a locked chest on screen, or a mouse button that is held down.</summary>
+internal sealed class LazyBlocker(GameController gameController, SimpleClickItSettings settings)
+{
+    private const int RefreshMs = 50;
+    private const string GraceBuff = "grace_period";
+    private const string SprintBuff = "post_dodge_roll_sprint";
+
+    private string? _reason;
+    private long _checkedAt = long.MinValue / 2;
+
+    public string? GetReason()
+    {
+        long now = Environment.TickCount64;
+        if (now - _checkedAt >= RefreshMs)
+        {
+            _checkedAt = now;
+            try
+            {
+                _reason = FindBuff() ?? FindLowVital() ?? FindMonsters() ?? FindRitual() ?? FindLockedChest();
+            }
+            catch (Exception)
+            {
+                _reason = "Surroundings are unreadable";
+            }
+        }
+
+        return HeldButton() ?? _reason;
+    }
+
+    private string? HeldButton()
+    {
+        if (settings.DisableLazyModeLeftClickHeld.Value && Input.IsKeyDown(Keys.LButton))
+            return "Left mouse button held";
+        return settings.DisableLazyModeRightClickHeld.Value && Input.IsKeyDown(Keys.RButton) ? "Right mouse button held" : null;
+    }
+
+    /// <summary>A click would end the grace period after entering an area, and nothing can be picked up while sprinting.</summary>
+    private string? FindBuff()
+    {
+        if (!gameController.Player.TryGetComponent(out Buffs buffs))
+            return null;
+        return buffs.HasBuff(GraceBuff) ? "Grace period" : buffs.HasBuff(SprintBuff) ? "Sprinting" : null;
+    }
+
+    private string? FindLowVital()
+    {
+        (int lifePercent, int life) = (settings.LazyModeLifePercent.Value, settings.LazyModeLifeFlat.Value);
+        (int shieldPercent, int shield) = (settings.LazyModeEnergyShieldPercent.Value, settings.LazyModeEnergyShieldFlat.Value);
+        (int manaPercent, int mana) = (settings.LazyModeManaPercent.Value, settings.LazyModeManaFlat.Value);
+        if (lifePercent + life + shieldPercent + shield + manaPercent + mana == 0)
+            return null;
+        if (!gameController.Player.TryGetComponent(out Life vitals))
+            return "Life is unreadable";
+        return Check("Life", vitals.CurHP, vitals.MaxHP, lifePercent, life)
+            ?? Check("Energy Shield", vitals.CurES, vitals.MaxES, shieldPercent, shield)
+            ?? Check("Mana", vitals.CurMana, vitals.MaxMana, manaPercent, mana);
+
+        static string? Check(string name, int current, int max, int percent, int flat)
+            => VitalLimit.IsLow(current, max, percent, flat) ? $"{name} is low: {current}/{max}" : null;
+    }
+
+    private string? FindMonsters()
+    {
+        (MonsterRarity Rarity, int Count, int Distance)[] rules =
+        [
+            (MonsterRarity.White, settings.LazyModeNormalMonsterBlockCount, settings.LazyModeNormalMonsterBlockDistance),
+            (MonsterRarity.Magic, settings.LazyModeMagicMonsterBlockCount, settings.LazyModeMagicMonsterBlockDistance),
+            (MonsterRarity.Rare, settings.LazyModeRareMonsterBlockCount, settings.LazyModeRareMonsterBlockDistance),
+            (MonsterRarity.Unique, settings.LazyModeUniqueMonsterBlockCount, settings.LazyModeUniqueMonsterBlockDistance)
+        ];
+        if (Array.TrueForAll(rules, rule => rule.Count <= 0))
+            return null;
+
+        int[] found = new int[rules.Length];
+        foreach (Entity monster in gameController.EntityListWrapper.ValidEntitiesByType[EntityType.Monster])
+        {
+            int i = Array.FindIndex(rules, rule => rule.Rarity == monster.Rarity);
+            if (i < 0 || rules[i].Count <= 0 || monster.DistancePlayer > rules[i].Distance || !monster.IsHostile || !monster.IsAlive || monster.IsHidden
+                || monster.Stats?.GetValueOrDefault(GameStat.MonsterInsideMonolith) is > 0)
+                continue;
+            if (++found[i] >= rules[i].Count)
+                return $"{found[i]} {(rules[i].Rarity == MonsterRarity.White ? "Normal" : rules[i].Rarity)} monsters within {rules[i].Distance}";
+        }
+
+        return null;
+    }
+
+    /// <summary>These hold the player inside of the circle while a ritual is going on.</summary>
+    private string? FindRitual()
+    {
+        foreach (Entity entity in gameController.EntityListWrapper.OnlyValidEntities)
+        {
+            if (entity.Path?.Contains("RitualBlocker", StringComparison.Ordinal) == true)
+                return "Ritual in progress";
+        }
+        return null;
+    }
+
+    private string? FindLockedChest()
+    {
+        RectangleF window = new(0, 0, gameController.Window.GetWindowRectangleTimeCache.Width, gameController.Window.GetWindowRectangleTimeCache.Height);
+        foreach (LabelOnGround label in gameController.IngameState.IngameUi.ItemsOnGroundLabelsVisible)
+        {
+            if (label.ItemOnGround is { Type: EntityType.Chest } chest && chest.TryGetComponent(out Chest state) && state is { IsLocked: true, IsStrongbox: false }
+                && chest.Path?.Contains("strongbox", StringComparison.OrdinalIgnoreCase) != true
+                && label.Label is { IsVisible: true } element && element.GetClientRect().Intersects(window))
+                return $"Locked chest: {chest.RenderName}";
+        }
+
+        return null;
+    }
+}

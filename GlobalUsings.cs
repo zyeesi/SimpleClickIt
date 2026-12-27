@@ -1,0 +1,14 @@
+global using System.Numerics;
+global using ExileCore2;
+global using ExileCore2.PoEMemory;
+global using ExileCore2.PoEMemory.Components;
+global using ExileCore2.PoEMemory.Elements;
+global using ExileCore2.PoEMemory.MemoryObjects;
+global using ExileCore2.Shared;
+global using ExileCore2.Shared.Enums;
+global using ExileCore2.Shared.Nodes;
+global using Newtonsoft.Json;
+global using Color = System.Drawing.Color;
+global using RectangleF = ExileCore2.Shared.RectangleF;
+global using Vector2 = System.Numerics.Vector2;
+global using Hexa.NET.ImGui;
