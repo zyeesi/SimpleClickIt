@@ -33,6 +33,7 @@ Lazy mode also pauses:
 
 - while you are dead, during the grace period after entering an area, while sprinting or dodge rolling, during a ritual, and while a locked chest is on screen
 - while you hold the left or right mouse button (optional)
+- while you use a skill (optional)
 - when enough normal, magic, rare or unique monsters are nearby
 - when your life, energy shield or mana is below a limit you set (off by default)
 

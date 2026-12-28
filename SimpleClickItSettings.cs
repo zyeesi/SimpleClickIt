@@ -31,6 +31,7 @@ public sealed class SimpleClickItSettings : ISettings
     public RangeNode<int> LazyModeRestoreCursorDelayMs { get; set; } = new(20, 0, 40);
     public ToggleNode DisableLazyModeLeftClickHeld { get; set; } = new(true);
     public ToggleNode DisableLazyModeRightClickHeld { get; set; } = new(true);
+    public ToggleNode DisableLazyModeSkillInUse { get; set; } = new(true);
     public int LazyModeNormalMonsterBlockCount { get; set; }
     public int LazyModeNormalMonsterBlockDistance { get; set; } = 50;
     public ToggleNode LazyModeNormalMonsterPreview { get; set; } = new(false);

@@ -71,9 +71,10 @@ internal sealed class SettingsMenu(GameController gameController, SimpleClickItS
             "Moves the mouse back to where it was after each click, unless you have moved it since.");
 
         ImGui.Spacing();
-        ImGui.SeparatorText("Pause: Mouse Buttons");
+        ImGui.SeparatorText("Pause: Player Actions");
         Widgets.Toggle("While the Left Mouse Button Is Held", settings.DisableLazyModeLeftClickHeld, "");
         Widgets.Toggle("While the Right Mouse Button Is Held", settings.DisableLazyModeRightClickHeld, "");
+        Widgets.Toggle("While Using a Skill", settings.DisableLazyModeSkillInUse, "Pauses while your character uses any skill. Walking and interacting do not count.");
         ImGui.Spacing();
         ImGui.SeparatorText("Pause: Monsters Nearby");
         if (ImGui.BeginTable("MonsterRules", 5, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoHostExtendX))
