@@ -27,7 +27,7 @@ With lazy mode off, **Click What the Mouse Is On** can also click whatever you p
 
 ### What stops it
 
-Nothing is clicked in towns and hideouts, on the pause screen, while the chat is open, or while the game is not in front. **Stop While a Panel Is Open** adds every other panel, and is on by default.
+Nothing is clicked in towns and hideouts, while the game is paused, while the chat is open, or while the game is not in front. **Stop While a Panel Is Open** adds every other panel, and is on by default.
 
 Lazy mode also pauses:
 

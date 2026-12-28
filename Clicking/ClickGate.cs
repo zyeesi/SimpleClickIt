@@ -1,3 +1,5 @@
+using SimpleClickIt.Offsets;
+
 namespace SimpleClickIt.Clicking;
 
 /// <summary>Whether the game is in a state to click in at all, whatever the mode.</summary>
@@ -5,10 +7,10 @@ internal sealed class ClickGate(GameController gameController, SimpleClickItSett
 {
     private const int RefreshMs = 30;
 
-    /// <summary>Start of the background textures of the pause screen, EscBgExpanded and, once minimised, EscBgCollapsed.</summary>
-    private const string PauseTexture = "Art/Textures/Interface/2D/2DArt/UIImages/InGame/EscBg";
+    /// <summary>Both bytes of GameOffsets.IngameDataPaused are 1.</summary>
+    private const ushort Paused = 0x0101;
 
-    /// <summary>These stop clicking whatever the settings say, like the pause screen, which the settings panel is opened from.</summary>
+    /// <summary>These stop clicking whatever the settings say.</summary>
     private static readonly (string Name, Func<IngameUIElements, Element?> Read)[] AlwaysBlocking =
     [
         ("Chat", ui => ui.ChatTitlePanel),
@@ -108,7 +110,9 @@ internal sealed class ClickGate(GameController gameController, SimpleClickItSett
                 return "Area is not known";
             if (area.IsTown || area.IsHideout || area.IsPeaceful)
                 return "In town or hideout";
-            return FindOpenPanel(ui) is { } panel ? $"{panel} is open" : null;
+            if (FindOpenPanel(ui) is { } panel)
+                return $"{panel} is open";
+            return IsPaused() ? "Game is paused" : null;
         }
         catch (Exception)
         {
@@ -118,8 +122,6 @@ internal sealed class ClickGate(GameController gameController, SimpleClickItSett
 
     private string? FindOpenPanel(IngameUIElements ui)
     {
-        if (IsPaused(ui))
-            return "Pause screen";
         if (FirstOpen(AlwaysBlocking, ui) is { } always)
             return always;
         if (!settings.BlockOnOpenPanels.Value)
@@ -129,9 +131,7 @@ internal sealed class ClickGate(GameController gameController, SimpleClickItSett
         return ui.FullscreenPanels?.Exists(IsOpen) == true || ui.LargePanels?.Exists(IsOpen) == true ? "Panel" : null;
     }
 
-    /// <summary>The pause screen can be minimised with the game still paused. The game states do not tell, so this looks for the screen itself.</summary>
-    private static bool IsPaused(IngameUIElements ui)
-        => ui.GameUI?.Children.Any(child => IsOpen(child) && child.TextureName?.StartsWith(PauseTexture, StringComparison.Ordinal) == true) == true;
+    private bool IsPaused() => gameController.Memory.Read<ushort>(gameController.IngameState.Data.Address + GameOffsets.IngameDataPaused) == Paused;
 
     private static string? FirstOpen((string Name, Func<IngameUIElements, Element?> Read)[] panels, IngameUIElements ui)
     {

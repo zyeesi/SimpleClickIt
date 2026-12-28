@@ -161,7 +161,7 @@ internal sealed class SettingsMenu(GameController gameController, SimpleClickItS
     private void DrawShared()
     {
         Widgets.Toggle("Stop While a Panel Is Open", settings.BlockOnOpenPanels,
-            "No clicks while any panel is open: left and right panels, full screen panels such as the atlas or the passive tree, and dialogs.\n\nThe pause screen and the chat always stop clicking, whether this is on or off.");
+            "No clicks while any panel is open: left and right panels, full screen panels such as the atlas or the passive tree, and dialogs.\n\nA paused game and the chat always stop clicking, whether this is on or off.");
         if (gate.OpenPanel() is { } panel)
         {
             // Behind the toggle, so that nothing below it moves when a panel opens.
