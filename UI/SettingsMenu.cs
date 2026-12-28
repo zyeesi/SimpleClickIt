@@ -95,7 +95,7 @@ internal sealed class SettingsMenu(GameController gameController, SimpleClickItS
         }
         ImGui.Spacing();
         ImGui.Separator();
-        Widgets.Text("The grace period after entering an area, sprinting, a ritual in progress and a locked chest on screen always pause lazy mode.", Widgets.NoteColor);
+        Widgets.Text("Being dead, the grace period after entering an area, sprinting, dodge rolling, a ritual in progress and a locked chest on screen always pause lazy mode.", Widgets.NoteColor);
     }
 
     private void DrawMonsterRules()

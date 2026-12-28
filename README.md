@@ -31,7 +31,7 @@ Nothing is clicked in towns and hideouts, on the pause screen, while the chat is
 
 Lazy mode also pauses:
 
-- during the grace period after entering an area, while sprinting, during a ritual, and while a locked chest is on screen
+- while you are dead, during the grace period after entering an area, while sprinting or dodge rolling, during a ritual, and while a locked chest is on screen
 - while you hold the left or right mouse button (optional)
 - when enough normal, magic, rare or unique monsters are nearby
 - when your life, energy shield or mana is below a limit you set (off by default)

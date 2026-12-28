@@ -1,11 +1,10 @@
 namespace SimpleClickIt.Clicking;
 
-/// <summary>What pauses lazy mode by itself: the grace period, sprinting, low life, energy shield or mana, monsters nearby, a ritual, a locked chest on screen, or a mouse button that is held down.</summary>
+/// <summary>What pauses lazy mode by itself: being dead, the grace period, sprinting, dodge rolling, low life, energy shield or mana, monsters nearby, a ritual, a locked chest on screen, or a mouse button that is held down.</summary>
 internal sealed class LazyBlocker(GameController gameController, SimpleClickItSettings settings)
 {
     private const int RefreshMs = 50;
     private const string GraceBuff = "grace_period";
-    private const string SprintBuff = "post_dodge_roll_sprint";
 
     private string? _reason;
     private long _checkedAt = long.MinValue / 2;
@@ -18,7 +17,7 @@ internal sealed class LazyBlocker(GameController gameController, SimpleClickItSe
             _checkedAt = now;
             try
             {
-                _reason = FindBuff() ?? FindLowVital() ?? FindMonsters() ?? FindRitual() ?? FindLockedChest();
+                _reason = FindDeath() ?? FindGracePeriod() ?? FindMovement() ?? FindLowVital() ?? FindMonsters() ?? FindRitual() ?? FindLockedChest();
             }
             catch (Exception)
             {
@@ -36,12 +35,21 @@ internal sealed class LazyBlocker(GameController gameController, SimpleClickItSe
         return settings.DisableLazyModeRightClickHeld.Value && Input.IsKeyDown(Keys.RButton) ? "Right mouse button held" : null;
     }
 
-    /// <summary>A click would end the grace period after entering an area, and nothing can be picked up while sprinting.</summary>
-    private string? FindBuff()
+    private string? FindDeath() => gameController.Player.IsDead ? "Dead" : null;
+
+    /// <summary>A click would end the grace period after entering an area.</summary>
+    private string? FindGracePeriod()
+        => gameController.Player.Stats?.GetValueOrDefault(GameStat.InGracePeriod) is > 0
+            || gameController.Player.TryGetComponent(out Buffs buffs) && buffs.HasBuff(GraceBuff) ? "Grace period" : null;
+
+    /// <summary>Nothing can be picked up while sprinting or dodge rolling.</summary>
+    private string? FindMovement()
     {
-        if (!gameController.Player.TryGetComponent(out Buffs buffs))
+        if (gameController.Player.Stats is not { } stats)
             return null;
-        return buffs.HasBuff(GraceBuff) ? "Grace period" : buffs.HasBuff(SprintBuff) ? "Sprinting" : null;
+        if (stats.GetValueOrDefault(GameStat.IsSprinting) > 0)
+            return "Sprinting";
+        return stats.GetValueOrDefault(GameStat.IsDodgeRolling) > 0 ? "Dodge rolling" : null;
     }
 
     private string? FindLowVital()
