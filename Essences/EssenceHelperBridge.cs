@@ -23,19 +23,11 @@ internal sealed class EssenceHelperBridge(SimpleClickItSettings settings, Func<P
     public const int LostGraceMs = 3_000;
     private const int CheckEveryMs = 250;
 
-    /// <summary>
-    /// How long one essence may hold up clicking without an orb being clicked, and how long it is then passed over. Without this,
-    /// an orb button that cannot be reached would stop everything else from being clicked.
-    /// </summary>
-    public const int MostHoldMs = 6_000;
+    /// <summary>How long an essence is passed over after an orb that EssenceHelper did not note. Not a setting: too short could waste a second orb.</summary>
     public const int PassOverMs = 3_000;
-    private const int HoldGapMs = 1_000;
     private const int WarningMs = 3_000;
 
     private readonly Func<long> _clock = clock ?? (static () => Environment.TickCount64);
-    private long _heldId;
-    private long _heldSince;
-    private long _heldAt;
     private long _passedOverId;
     private long _passedOverUntil;
     private string? _warning;
@@ -162,11 +154,13 @@ internal sealed class EssenceHelperBridge(SimpleClickItSettings settings, Func<P
     /// <summary>Whether a step is still the advice, and still wanted. Checked again right before each click.</summary>
     public bool CanStillTake(long id, EssenceStep step) => settings.UseEssenceHelperBridge.Value && IsAllowed(step) && Read(id).Step == step;
 
-    /// <summary>Reports a click on an orb. If EssenceHelper does not note it, the essence is passed over for a while.</summary>
+    /// <summary>
+    /// Reports a click on an orb. If EssenceHelper does not note it, the essence is passed over for a while. When to give up
+    /// on orbs without effect is left to EssenceHelper: the tries in the settings are only for getting the cursor onto something.
+    /// </summary>
     /// <param name="clickDelayMs">The time between two clicks, which is also how soon an orb without effect may be clicked again.</param>
     public void Clicked(long id, EssenceStep step, int clickDelayMs)
     {
-        _heldId = 0;
         bool noted = false;
         try
         {
@@ -179,25 +173,9 @@ internal sealed class EssenceHelperBridge(SimpleClickItSettings settings, Func<P
 
         // Its next advice may not know about this orb, so give the game time to show what the orb did.
         if (!noted)
-            PassOver(id);
+            (_passedOverId, _passedOverUntil) = (id, _clock() + PassOverMs);
     }
 
-    /// <summary>Call this each time that an essence holds up clicking. After too long it is passed over for a while.</summary>
-    public void Hold(long id, string reason)
-    {
-        long now = _clock();
-        if (_heldId != id || now - _heldAt > HoldGapMs)
-            _heldSince = now;
-        _heldId = id;
-        _heldAt = now;
-        if (now - _heldSince < MostHoldMs)
-            return;
-        _heldId = 0;
-        PassOver(id);
-        Warn(reason);
-    }
-
-    private void PassOver(long id) => (_passedOverId, _passedOverUntil) = (id, _clock() + PassOverMs);
-
-    private void Warn(string reason) => (_warning, _warningUntil) = ($"Essence: {reason}", _clock() + WarningMs);
+    /// <summary>Shows a problem with an essence on screen for a while.</summary>
+    public void Warn(string reason) => (_warning, _warningUntil) = ($"Essence: {reason}", _clock() + WarningMs);
 }

@@ -180,6 +180,10 @@ internal sealed class SettingsMenu(GameController gameController, SimpleClickItS
         Widgets.Toggle("Humanise Mouse Movement", settings.HumaniseMouseMovement,
             "Moves the mouse along a slight curve with a smooth start and stop, at the pace of your Windows pointer speed. When off, it jumps.");
         Widgets.ToggleSlider("Random Delay", settings.RandomiseClickTiming, settings.RandomClickDelayMs, "up to %d ms", "Waits a random time before each click.");
+        Widgets.Slider("Tries", settings.ClickTries,
+            "How many times in a row the mouse may fail to get onto something before it is left alone for a while and the next thing gets its turn.");
+        Widgets.Slider("Wait Before Trying Again (ms)", settings.RetryWaitMs,
+            "How long something is left alone after its last try, or after clicking it for 5 seconds did nothing.");
         Widgets.Toggle("Only While the Mouse Is in the Game Window", settings.VerifyCursorInGameWindowBeforeClick,
             "No clicks while the mouse is outside of the game window, such as on a second screen.");
     }

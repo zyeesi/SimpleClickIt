@@ -6,7 +6,7 @@ internal enum ClickResult
 {
     Clicked,
 
-    /// <summary>The cursor was where it should be, but the game saw something else under it.</summary>
+    /// <summary>The game saw something else under the cursor, or there was no way to get the cursor onto it.</summary>
     NotHovered,
 
     /// <summary>The player moved the mouse, or the click was no longer wanted.</summary>

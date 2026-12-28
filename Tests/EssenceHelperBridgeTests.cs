@@ -157,22 +157,6 @@ public sealed class EssenceHelperBridgeTests
     }
 
     [TestMethod]
-    public void AnEssenceThatCannotGoOnIsPassedOverThenTriedAgain()
-    {
-        EssenceHelperBridge bridge = Open();
-        _answer = ("Exalt", "", 1);
-        for (int elapsed = 0; elapsed <= EssenceHelperBridge.MostHoldMs; elapsed += 100, _now += 100)
-        {
-            bridge.Next(Id).Should().Be(EssenceStep.Exalt);
-            bridge.Hold(Id, "button not found");
-        }
-        bridge.Next(Id).Should().BeNull();
-        bridge.Warning.Should().Contain("button not found");
-        _now += EssenceHelperBridge.PassOverMs;
-        bridge.Next(Id).Should().Be(EssenceStep.Exalt);
-    }
-
-    [TestMethod]
     public void EssencesAreFoundWithTheirOwnEntryOffOnlyWhileTheBridgeIsOn()
     {
         List<Mechanic> mechanics = DefaultMechanics.Create();

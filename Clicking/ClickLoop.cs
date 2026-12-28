@@ -15,28 +15,18 @@ internal enum ClickMode
 
 /// <summary>Decides each frame whether to click, and carries out one click at a time over as many frames as it takes.</summary>
 internal sealed class ClickLoop(GameController gameController, SimpleClickItSettings settings, ClickGate gate, LazyBlocker lazyBlocker, MouseDriver mouse,
-    HudAreas hud, TargetFinder finder, ButtonClicker buttons, EssenceHelperBridge essences, Action<string> logError)
+    ClickSpots spots, TargetFinder finder, ButtonClicker buttons, EssenceHelperBridge essences, Action<string> logError)
 {
     /// <summary>After a pass that clicked nothing, how long until the next look.</summary>
     private const int IdleMs = 30;
     private const int AfterClickMs = 10;
     private const int ErrorEveryMs = 5_000;
 
-    /// <summary>
-    /// A target makes way for the others for a while when it could not be hovered this many times in a row, or when it is
-    /// still there after being clicked for this long, such as an item behind a wall.
-    /// </summary>
-    private const int MostFailures = 3;
-    private const int MostClickingMs = 5_000;
-    private const int PassOverMs = 2_000;
-
     private readonly ToggleKey _clickKey = new();
     private readonly ToggleKey _lazyOffKey = new();
     private readonly DropWait _drops = new(settings);
     private readonly Dictionary<uint, long> _lazyClicks = [];
-    private readonly Dictionary<uint, long> _passedOver = [];
-    private readonly Dictionary<uint, (long First, long Last)> _clicks = [];
-    private (uint Id, int Count) _failures;
+    private readonly Retries _retries = new(settings);
     private SyncTask<bool>? _pass;
     private long _nextPassAt;
     private long _nextErrorAt;
@@ -51,9 +41,7 @@ internal sealed class ClickLoop(GameController gameController, SimpleClickItSett
     {
         _pass = null;
         _lazyClicks.Clear();
-        _passedOver.Clear();
-        _clicks.Clear();
-        _failures = default;
+        _retries.Clear();
         _drops.Clear();
     }
 
@@ -133,7 +121,7 @@ internal sealed class ClickLoop(GameController gameController, SimpleClickItSett
     {
         List<ClickTarget> targets = finder.Find();
         long now = Environment.TickCount64;
-        targets.RemoveAll(target => _passedOver.TryGetValue(target.Id, out long until) && now < until);
+        targets.RemoveAll(target => _retries.IsWaiting(target.Id, now));
         if (_drops.IsWaiting(finder.ItemLabels, now))
             targets.RemoveAll(target => target.IsItem);
         if (lazy)
@@ -173,13 +161,19 @@ internal sealed class ClickLoop(GameController gameController, SimpleClickItSett
                 return null;
             if (EssenceHelperBridge.OrbFor(step) is { } orb)
             {
-                string? failure = await buttons.ClickByIcon(target, orb.Icon, orb.Name, () => canClick() && essences.CanStillTake(target.Id, step));
-                if (failure == null)
+                // Whatever lies over the button may be clicked in the meantime, which is often what frees it.
+                if (buttons.IsCovered(target, orb.Icon, orb.Name))
+                    return null;
+                (ClickResult result, string problem) = await buttons.ClickByIcon(target, orb.Icon, orb.Name, () => canClick() && essences.CanStillTake(target.Id, step));
+                if (result == ClickResult.Clicked)
                 {
+                    // Whether the orb did anything is for EssenceHelper to tell.
+                    _retries.ForgetMisses();
                     essences.Clicked(target.Id, step, ClickDelay(mode));
                     return true;
                 }
-                essences.Hold(target.Id, $"could not click the {orb.Name}: {failure}");
+                if (result == ClickResult.NotHovered && _retries.Missed(target.Id, Environment.TickCount64))
+                    essences.Warn($"could not click the {orb.Name}: {problem}");
                 return false;
             }
         }
@@ -189,10 +183,10 @@ internal sealed class ClickLoop(GameController gameController, SimpleClickItSett
 
     private async SyncTask<bool?> Open(ClickTarget target, Vector2 cursor, ClickMode mode, Func<bool> canClick)
     {
+        RectangleF[] covers = [.. target.LabelsOver(target.Rect), .. target.Buttons];
         Vector2? point = mode == ClickMode.Pointing
-            ? hud.IsClickable(cursor) && !target.Covers.Any(cover => ClickPoint.Holds(cover, cursor)) ? cursor : null
-            : ClickPoint.Pick(target.Rect, target.Covers, settings.ClickNearMouse.Value ? cursor : null,
-                settings.RandomiseClickPosition.Value ? Random.Shared : null, hud.IsClickable);
+            ? spots.IsFree(cursor, covers) ? cursor : null
+            : spots.Pick(target.Rect, covers, settings.ClickNearMouse.Value ? cursor : null);
         if (point is not { } at)
             return null;
 
@@ -202,39 +196,19 @@ internal sealed class ClickLoop(GameController gameController, SimpleClickItSett
         switch (await mouse.Click(at, verify ? () => IsOver(target) : null, () => canClick() && target.IsStillAt(at)))
         {
             case ClickResult.NotHovered:
-                CountFailure(target.Id);
+                _retries.Missed(target.Id, Environment.TickCount64);
                 return false;
             case ClickResult.Cancelled:
                 return false;
         }
 
         long now = Environment.TickCount64;
-        CountClick(target.Id, now);
+        _retries.Clicked(target.Id, now);
         if (target.Entry.LazyReclickSeconds > 0)
             _lazyClicks[target.Id] = now;
         if (target.Entry.WaitForDrops)
             _drops.Clicked(() => !target.Entity.IsValid || target.Entity.IsOpened, now);
         return true;
-    }
-
-    private void CountFailure(uint id)
-    {
-        _failures = (id, _failures.Id == id ? _failures.Count + 1 : 1);
-        if (_failures.Count < MostFailures)
-            return;
-        _failures = default;
-        _passedOver[id] = Environment.TickCount64 + PassOverMs;
-    }
-
-    private void CountClick(uint id, long now)
-    {
-        _failures = default;
-        long first = _clicks.TryGetValue(id, out var clicks) && now - clicks.Last < PassOverMs ? clicks.First : now;
-        _clicks[id] = (first, now);
-        if (now - first < MostClickingMs)
-            return;
-        _clicks.Remove(id);
-        _passedOver[id] = now + PassOverMs;
     }
 
     private bool IsOver(ClickTarget target)

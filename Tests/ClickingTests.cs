@@ -65,6 +65,32 @@ public sealed class ClickPointTests
         Vector2 point = Pick(covers: new RectangleF(180, 100, 40, 30))!.Value;
         Math.Abs(point.X - 200).Should().BeInRange(20, 45);
     }
+
+    [TestMethod]
+    public void APointIsFreeOnlyWithNothingOverIt()
+    {
+        RectangleF[] covers = [new(180, 100, 40, 30)];
+        ClickPoint.IsFree(new Vector2(150, 115), covers, _ => true).Should().BeTrue();
+        ClickPoint.IsFree(new Vector2(200, 115), covers, _ => true).Should().BeFalse();
+        ClickPoint.IsFree(new Vector2(150, 115), covers, _ => false).Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void EveryOverlappingLabelButItsOwnLiesOverAButton()
+    {
+        // The button sticks out below the text of its label, where another label overlaps only the button.
+        LabelArea own = new(1, new RectangleF(100, 100, 200, 90));
+        LabelArea over = new(2, new RectangleF(100, 160, 60, 30));
+        LabelArea elsewhere = new(3, new RectangleF(500, 160, 60, 30));
+        RectangleF button = new(110, 150, 100, 40);
+
+        RectangleF[] covers = LabelArea.Over(button, [own, over, elsewhere], own.Address);
+        covers.Should().Equal(over.Rect);
+        Vector2 point = ClickPoint.Pick(button, covers, null, null, _ => true)!.Value;
+        ClickPoint.Holds(button, point).Should().BeTrue();
+        ClickPoint.Holds(over.Rect, point).Should().BeFalse();
+        LabelArea.Over(own.Rect, [own, over, elsewhere], own: 0).Should().Equal(own.Rect, over.Rect);
+    }
 }
 
 [TestClass]
@@ -88,6 +114,59 @@ public sealed class ClickOrderTests
         ClickOrder.Compare(Close, shrine, 0).Should().BePositive();
         ClickOrder.Compare(shrine, Close with { Priority = 1 }, 25).Should().BePositive();
         ClickOrder.Compare(shrine, new(3, true, 1), 25).Should().BeNegative();
+    }
+}
+
+[TestClass]
+public sealed class RetriesTests
+{
+    private const uint Id = 1, Other = 2;
+    private readonly SimpleClickItSettings _settings = new();
+    private readonly Retries _retries;
+
+    public RetriesTests() => _retries = new Retries(_settings);
+
+    [DataTestMethod]
+    [DataRow(3, 2_000)]
+    [DataRow(1, 500)]
+    public void AfterTheLastTryItWaitsAndThenGetsAllTriesAgain(int tries, int waitMs)
+    {
+        (_settings.ClickTries.Value, _settings.RetryWaitMs.Value) = (tries, waitMs);
+        long now = 0;
+        for (int round = 0; round < 2; round++, now += waitMs)
+        {
+            _retries.IsWaiting(Id, now).Should().BeFalse();
+            for (int i = 1; i <= tries; i++)
+                _retries.Missed(Id, now).Should().Be(i == tries);
+            _retries.IsWaiting(Id, now + waitMs - 1).Should().BeTrue();
+            _retries.IsWaiting(Other, now).Should().BeFalse();
+        }
+    }
+
+    [TestMethod]
+    public void OnlyMissesInARowCount()
+    {
+        _retries.Missed(Id, 0);
+        _retries.Missed(Id, 0);
+        _retries.ForgetMisses();
+        _retries.Missed(Id, 0);
+        _retries.Missed(Id, 0).Should().BeFalse();
+        _retries.Missed(Other, 0);
+        _retries.Missed(Id, 0).Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void SomethingThatStaysAfterManyClicksWaitsToo()
+    {
+        long now = 0;
+        for (; now < Retries.MostClickingMs; now += 100)
+        {
+            _retries.Clicked(Id, now);
+            _retries.IsWaiting(Id, now).Should().BeFalse();
+        }
+        _retries.Clicked(Id, now);
+        _retries.IsWaiting(Id, now).Should().BeTrue();
+        _retries.IsWaiting(Id, now + _settings.RetryWaitMs.Value).Should().BeFalse();
     }
 }
 

@@ -65,6 +65,10 @@ public sealed class SimpleClickItSettings : ISettings
     public ToggleNode HumaniseMouseMovement { get; set; } = new(false);
     public ToggleNode RandomiseClickTiming { get; set; } = new(true);
     public RangeNode<int> RandomClickDelayMs { get; set; } = new(5, 5, 50);
+
+    /// <summary>After this many misses in a row a target is left alone for RetryWaitMs.</summary>
+    public RangeNode<int> ClickTries { get; set; } = new(3, 1, 20);
+    public RangeNode<int> RetryWaitMs { get; set; } = new(2000, 100, 10_000);
     public ToggleNode VerifyCursorInGameWindowBeforeClick { get; set; } = new(true);
     public ToggleNode PauseAfterOpeningBasicChests { get; set; } = new(true);
     public RangeNode<int> PauseAfterOpeningBasicChestsInitialDelayMs { get; set; } = new(500, 100, 1500);

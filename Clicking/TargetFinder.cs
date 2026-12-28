@@ -46,6 +46,7 @@ internal sealed class TargetFinder(GameController gameController, SimpleClickItS
                 ItemLabels++;
         }
 
+        LabelArea[] areas = [.. labels.Select(label => new LabelArea(label.Element.Address, label.Rect))];
         List<ClickTarget> targets = [];
         foreach ((LabelOnGround label, Element element, RectangleF rect) in labels)
         {
@@ -63,17 +64,16 @@ internal sealed class TargetFinder(GameController gameController, SimpleClickItS
             Element? part = match.Entry.ClickOn == ClickOn.LabelPart ? LabelReader.Part(element, match.Entry.LabelPart) : element;
             if (part == null || part.GetClientRect() is not { Width: > 0, Height: > 0 } partRect)
                 continue;
-            RectangleF[] covers = [.. labels.Where(other => other.Element.Address != element.Address && other.Rect.Intersects(partRect)).Select(other => other.Rect),
-                .. match.Mechanic.Kind == MechanicKind.Normal ? [] : LabelReader.ButtonAreas(element, match.Mechanic.Kind)];
-            targets.Add(new ClickTarget(label, part, entity, partRect, covers, match, item != null));
+            RectangleF[] ownButtons = match.Mechanic.Kind == MechanicKind.Normal ? [] : [.. LabelReader.ButtonAreas(element, match.Mechanic.Kind)];
+            targets.Add(new ClickTarget(label, part, entity, partRect, element.Address, areas, ownButtons, match, item != null));
         }
 
         if (matcher.HasObjectRules)
-            targets.AddRange(FindObjects(matcher, [.. labels.Select(label => label.Rect)]));
+            targets.AddRange(FindObjects(matcher, areas));
         return targets;
     }
 
-    private IEnumerable<ClickTarget> FindObjects(MechanicMatcher matcher, RectangleF[] labels)
+    private IEnumerable<ClickTarget> FindObjects(MechanicMatcher matcher, LabelArea[] labels)
     {
         foreach (Entity entity in gameController.EntityListWrapper.OnlyValidEntities)
         {
@@ -82,7 +82,7 @@ internal sealed class TargetFinder(GameController gameController, SimpleClickItS
                 || entity is not { IsValid: true, IsHidden: false, IsTargetable: true, IsOpened: false })
                 continue;
             Vector2 at = gameController.IngameState.Camera.WorldToScreen(entity.Pos);
-            yield return new ClickTarget(null, null, entity, new RectangleF(at.X - ObjectSize, at.Y - ObjectSize, 2 * ObjectSize, 2 * ObjectSize), labels, match, false);
+            yield return new ClickTarget(null, null, entity, new RectangleF(at.X - ObjectSize, at.Y - ObjectSize, 2 * ObjectSize, 2 * ObjectSize), 0, labels, [], match, false);
         }
     }
 

@@ -30,11 +30,11 @@ public sealed class SimpleClickItPlugin : BaseSettingsPlugin<SimpleClickItSettin
         _store = new MechanicStore(ConfigDirectory);
         ClickGate gate = new(GameController, Settings);
         MouseDriver mouse = new(GameController, Settings);
-        HudAreas hud = new(GameController);
-        ButtonClicker buttons = new(mouse, hud, Settings);
+        ClickSpots spots = new(new HudAreas(GameController), Settings);
+        ButtonClicker buttons = new(mouse, spots);
         _finder = new TargetFinder(GameController, Settings, _store, new InventoryReader(GameController)) { FiltersFolder = Path.Combine(ConfigDirectory, "filters") };
         _essences = new EssenceHelperBridge(Settings, () => GameController.PluginBridge, () => EssenceHelperBridge.IsPluginEnabled(PluginManager));
-        _loop = new ClickLoop(GameController, Settings, gate, new LazyBlocker(GameController, Settings), mouse, hud, _finder, buttons, _essences,
+        _loop = new ClickLoop(GameController, Settings, gate, new LazyBlocker(GameController, Settings), mouse, spots, _finder, buttons, _essences,
             text => LogError(text));
         _overlay = new Overlay(GameController, Graphics, Settings);
         _menu = new SettingsMenu(GameController, Settings, gate, _store, _finder, _essences);

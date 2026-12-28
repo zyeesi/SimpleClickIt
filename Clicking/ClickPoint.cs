@@ -24,7 +24,7 @@ internal static class ClickPoint
             return null;
 
         List<RectangleF> over = [.. covers.Where(cover => cover.Intersects(target))];
-        bool IsFree(Vector2 point) => !over.Exists(cover => Holds(cover, point)) && isClickable(point);
+        bool IsFree(Vector2 point) => ClickPoint.IsFree(point, over, isClickable);
 
         Vector2 from = mouse ?? target.Center;
         Vector2 best = Vector2.Clamp(from, area.TopLeft, area.BottomRight);
@@ -62,6 +62,9 @@ internal static class ClickPoint
         Vector2 shifted = picked + cell * new Vector2(random.NextSingle() - 0.5f, random.NextSingle() - 0.5f);
         return IsFree(shifted) ? shifted : picked;
     }
+
+    public static bool IsFree(Vector2 point, IReadOnlyList<RectangleF> covers, Func<Vector2, bool> isClickable)
+        => !covers.Any(cover => Holds(cover, point)) && isClickable(point);
 
     public static bool Holds(RectangleF rect, Vector2 point)
         => point.X >= rect.Left && point.X <= rect.Right && point.Y >= rect.Top && point.Y <= rect.Bottom;
