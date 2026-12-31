@@ -5,6 +5,8 @@ namespace SimpleClickIt.UI;
 /// <summary>Whole mechanics setups, saved under a name and shared as text or as files.</summary>
 internal sealed class ProfilePanel(MechanicStore store)
 {
+    private const string NotSaved = "The profile could not be saved.";
+
     private string _selected = "";
     private string _newName = "";
     private string _message = "";
@@ -36,12 +38,12 @@ internal sealed class ProfilePanel(MechanicStore store)
             ImGui.SameLine();
             if (Widgets.ConfirmButton("Load", "ProfileLoad", $"Replace all mechanics with \"{_selected}\"? The current ones are kept as \"{MechanicStore.ReplacedProfileName}\"."))
             {
-                replaced = store.LoadProfile(_selected, out string problem);
-                _message = replaced ? $"Loaded \"{_selected}\"." : $"Not loaded: {problem}";
+                replaced = store.LoadProfile(_selected, out string loadProblem);
+                _message = replaced ? $"Loaded \"{_selected}\"." : $"Not loaded: {loadProblem}";
             }
             ImGui.SameLine();
             if (Widgets.ConfirmButton("Overwrite", "ProfileOverwrite", $"Save the current mechanics over \"{_selected}\"?"))
-                Save(_selected);
+                _message = store.SaveProfile(_selected) ? $"Saved \"{_selected}\"." : NotSaved;
             ImGui.SameLine();
             if (Widgets.ConfirmButton("Delete", "ProfileDelete", $"Delete the profile \"{_selected}\"?"))
                 store.DeleteProfile(_selected);
@@ -50,14 +52,21 @@ internal sealed class ProfilePanel(MechanicStore store)
         ImGui.SetNextItemWidth(300f);
         ImGui.InputTextWithHint("##ProfileName", "Name of a new profile", ref _newName, 80);
         ImGui.SameLine();
-        bool taken = names.Contains(_newName.Trim(), StringComparer.OrdinalIgnoreCase);
-        ImGui.BeginDisabled(string.IsNullOrWhiteSpace(_newName) || taken);
+        bool isEmpty = string.IsNullOrWhiteSpace(_newName);
+        (string cleanName, string? problem) = isEmpty ? ("", null) : store.CheckNewProfile(_newName);
+        ImGui.BeginDisabled(isEmpty || problem != null);
         if (ImGui.Button("Save as New"))
         {
-            Save(_newName);
-            _newName = "";
+            if (store.SaveNewProfile(_newName))
+                (_message, _newName) = ($"Saved \"{cleanName}\".", "");
+            else
+                _message = NotSaved;
         }
         ImGui.EndDisabled();
+        if (problem != null)
+            Widgets.Text(problem, Widgets.ErrorColor);
+        else if (cleanName != _newName.Trim())
+            Widgets.Text($"It will be saved as \"{cleanName}\".", Widgets.NoteColor);
 
         if (ImGui.Button("Export to Clipboard"))
         {
@@ -68,8 +77,8 @@ internal sealed class ProfilePanel(MechanicStore store)
         ImGui.SameLine();
         if (ImGui.Button("Import from Clipboard"))
         {
-            string? name = store.Import(ImGui.GetClipboardTextS(), out string problem);
-            _message = name != null ? $"Imported as \"{name}\". Load it to use it." : $"Not imported: {problem}";
+            string? name = store.Import(ImGui.GetClipboardTextS(), out string importProblem);
+            _message = name != null ? $"Imported as \"{name}\". Load it to use it." : $"Not imported: {importProblem}";
             _selected = name ?? _selected;
         }
         Widgets.Tip("Adds exported JSON as a new profile. Nothing changes until you load it.");
@@ -85,6 +94,4 @@ internal sealed class ProfilePanel(MechanicStore store)
         ImGui.Unindent();
         return replaced;
     }
-
-    private void Save(string name) => _message = store.SaveProfile(name) ? $"Saved \"{name.Trim()}\"." : "The profile could not be saved.";
 }

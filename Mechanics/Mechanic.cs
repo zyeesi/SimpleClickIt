@@ -3,7 +3,7 @@ using Newtonsoft.Json.Converters;
 
 namespace SimpleClickIt.Mechanics;
 
-/// <summary>The labels of strongboxes and essences have currency buttons, which are never clicked to open them. Essences can also follow EssenceHelper's advice.</summary>
+/// <summary>Strongboxes are left alone while they are locked. EssenceHelper can decide on essences.</summary>
 [JsonConverter(typeof(StringEnumConverter))]
 public enum MechanicKind { Normal, Strongboxes, Essences }
 
@@ -20,11 +20,13 @@ public enum ClickOn
     Object
 }
 
+/// <summary>Currency that the label of a strongbox, chest or essence can have a button for, in the order that they are used.</summary>
+[JsonConverter(typeof(StringEnumConverter))]
+public enum LabelCurrency { Wisdom, Alchemy, Exalted, Vaal }
+
 /// <summary>A group of things to click. Each one is a file in the mechanics folder.</summary>
 public sealed class Mechanic
 {
-    public const int DefaultIgnoreDistanceWithin = 100;
-
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string? Description { get; set; }
@@ -33,11 +35,13 @@ public sealed class Mechanic
     [JsonProperty(DefaultValueHandling = DefaultValueHandling.IgnoreAndPopulate)]
     public MechanicKind Kind { get; set; }
 
+    /// <summary>From how far away these are clicked, or null for the range in the settings.</summary>
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public int? ClickRange { get; set; }
+
     /// <summary>Place in the priority list, 0 is first.</summary>
     public int Priority { get; set; } = int.MaxValue;
 
-    public bool IgnoreDistance { get; set; }
-    public int IgnoreDistanceWithin { get; set; } = DefaultIgnoreDistanceWithin;
     public List<MechanicEntry> Entries { get; set; } = [];
 }
 
@@ -102,13 +106,28 @@ public sealed class MechanicEntry
     [JsonProperty(DefaultValueHandling = DefaultValueHandling.IgnoreAndPopulate)]
     public bool BlockWhenOff { get; set; }
 
-    /// <summary>After opening it, let the drops land before clicking items.</summary>
-    [JsonProperty(DefaultValueHandling = DefaultValueHandling.IgnoreAndPopulate)]
-    public bool WaitForDrops { get; set; }
+    /// <summary>What to use on it before it is opened. Null for nothing.</summary>
+    public List<LabelCurrency>? UseCurrency { get; set; }
 
-    /// <summary>In lazy mode, how long the same one is left alone after a click.</summary>
+    /// <summary>Leaves it alone while the player has none of a currency that it needs. When off, it is opened without.</summary>
+    [JsonProperty(DefaultValueHandling = DefaultValueHandling.IgnoreAndPopulate)]
+    public bool LeaveWithoutCurrency { get; set; }
+
+    /// <summary>How long the same one is left alone after the character used it.</summary>
     [JsonProperty(DefaultValueHandling = DefaultValueHandling.IgnoreAndPopulate)]
     public int LazyReclickSeconds { get; set; }
+
+    /// <summary>Only clicked once the character is done with the last thing, and nothing else is clicked until it is done with this.</summary>
+    [JsonProperty(DefaultValueHandling = DefaultValueHandling.IgnoreAndPopulate)]
+    public bool WaitForInteraction { get; set; }
+
+    /// <summary>Clicked even while monsters nearby pause clicking.</summary>
+    [JsonProperty(DefaultValueHandling = DefaultValueHandling.IgnoreAndPopulate)]
+    public bool BypassMonsters { get; set; }
+
+    /// <summary>Clicked even while low life, energy shield or mana pauses clicking.</summary>
+    [JsonProperty(DefaultValueHandling = DefaultValueHandling.IgnoreAndPopulate)]
+    public bool BypassVitals { get; set; }
 
     [JsonIgnore]
     public string SectionName => string.IsNullOrWhiteSpace(Section) ? DefaultSection : Section.Trim();

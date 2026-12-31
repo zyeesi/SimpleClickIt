@@ -24,7 +24,7 @@ public sealed class DefaultMechanicsTests
     [DataRow("Metadata/Items/Expedition/Expedition2LogbookMedved", "items/Omens")]
     [DataRow("Metadata/Items/SoulCores/RuneFire", "items/Runes")]
     [DataRow("Metadata/Items/Amulets/FourAmulet1", null)]
-    [DataRow("Metadata/Items/Gems/SkillGemUncut", null)]
+    [DataRow("Metadata/Items/Gems/SkillGemUncut", "items/Skill Gems")]
     public void Items(string path, string? expected) => Match(new Facts(path) { IsItem = true, EntityType = "WorldItem" }).Should().Be(expected);
 
     [DataTestMethod]
@@ -100,7 +100,7 @@ public sealed class DefaultMechanicsTests
     [DataRow("Metadata/Chests/MausoleumChestTrapped", "Normal", "basic-chests/Tomb of the Consort Chest")]
     [DataRow("Metadata/Chests/LeaguesExpedition/ExpeditionChestCurrency2", "Normal", "league-chests/Better Currency")]
     [DataRow("Metadata/Chests/LeaguesExpedition/Something", "Rare", "league-chests/Other")]
-    [DataRow("Metadata/Chests/Abyss/AbyssDepthsChest", "Rare", null)]
+    [DataRow("Metadata/Chests/Abyss/AbyssDepthsChest", "Rare", "league-chests/Normal Depths")]
     [DataRow("Metadata/Chests/Abyss/AbyssDepthsChestFinal", "Rare", "league-chests/Final Depths")]
     [DataRow("Metadata/Chests/Conquerors/SuppliesChestCampaign", "Normal", "league-chests/Conqueror Chests")]
     [DataRow("Metadata/Chests/Conquerors/SmallChest", "Normal", "league-chests/Conqueror Chests")]

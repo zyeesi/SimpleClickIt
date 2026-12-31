@@ -45,10 +45,7 @@ internal sealed class MechanicMatcher
         Yes
     }
 
-    private sealed record Rule(Mechanic Mechanic, MechanicEntry Entry, PathRule[] Paths, IItemFilter[] Filters, bool AlwaysOn)
-    {
-        public bool IsOn => AlwaysOn || Entry.Enabled;
-    }
+    private sealed record Rule(Mechanic Mechanic, MechanicEntry Entry, PathRule[] Paths, IItemFilter[] Filters);
 
     private readonly Rule[] _rules;
     private readonly Dictionary<string, Rule[]> _rulesByPath = new(StringComparer.Ordinal);
@@ -56,16 +53,19 @@ internal sealed class MechanicMatcher
     /// <summary>Whether any enabled entry is clicked on the object itself, which takes a scan of all entities to find.</summary>
     public bool HasObjectRules { get; }
 
-    /// <param name="followsEssenceHelper">Its settings decide on essences, so every entry for them counts as enabled.</param>
-    public MechanicMatcher(IEnumerable<Mechanic> mechanics, Func<MechanicEntry, IItemFilter[]> loadFilters, bool followsEssenceHelper = false)
+    /// <summary>Whether any enabled entry is clicked during a pause that it can bypass.</summary>
+    public bool HasBypass { get; }
+
+    public MechanicMatcher(IEnumerable<Mechanic> mechanics, Func<MechanicEntry, IItemFilter[]> loadFilters)
     {
         // The path lines are parsed up front; a line that cannot match anything must not make the entry match everything.
         _rules = [.. from mechanic in mechanics.OrderBy(mechanic => mechanic.Priority)
                      from entry in mechanic.Entries
                      where entry.HasCondition
                      select new Rule(mechanic, entry, [.. entry.Paths.Select(PathRule.Parse).OfType<PathRule>()],
-                         entry.HasItemFilter ? loadFilters(entry) : [], followsEssenceHelper && mechanic.Kind == MechanicKind.Essences)];
-        HasObjectRules = _rules.Any(rule => rule.IsOn && rule.Entry.ClickOn == ClickOn.Object);
+                         entry.HasItemFilter ? loadFilters(entry) : [])];
+        HasObjectRules = _rules.Any(rule => rule.Entry.Enabled && rule.Entry.ClickOn == ClickOn.Object);
+        HasBypass = _rules.Any(rule => rule.Entry.Enabled && (rule.Entry.BypassMonsters || rule.Entry.BypassVitals));
     }
 
     /// <summary>The enabled entry to click this for, or null when it should be left alone.</summary>
@@ -92,9 +92,9 @@ internal sealed class MechanicMatcher
             Outcome outcome = Check(rule, facts);
             // Something that has to wait for its encounter must not be clicked by a fallback in the meantime.
             claimed |= outcome == Outcome.NotYet && !entry.HasItemFilter;
-            if (outcome is Outcome.No or Outcome.NotYet || outcome == Outcome.Unknown && (rule.IsOn || !entry.BlockWhenOff))
+            if (outcome is Outcome.No or Outcome.NotYet || outcome == Outcome.Unknown && (rule.Entry.Enabled || !entry.BlockWhenOff))
                 continue;
-            if (!rule.IsOn)
+            if (!rule.Entry.Enabled)
             {
                 blocked |= entry.BlockWhenOff;
                 claimed |= entry.BlockWhenOff || !entry.HasItemFilter;

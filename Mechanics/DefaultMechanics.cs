@@ -10,8 +10,8 @@ internal static class DefaultMechanics
     {
         List<Mechanic> mechanics =
         [
-            Shrines(), Items(), Essences(), Strongboxes(), Expedition(), Miscellaneous(), CraftingRecipes(), LeagueChests(), BasicChests(),
-            Doors(), Levers(), VaalBeacon(), SummoningCircles()
+            Shrines(), Doors(), Items(), Essences(), Strongboxes(), Expedition(), Miscellaneous(), CraftingRecipes(), LeagueChests(), BasicChests(),
+            Levers(), VaalBeacon(), SummoningCircles()
         ];
         for (int i = 0; i < mechanics.Count; i++)
             mechanics[i].Priority = i;
@@ -22,7 +22,6 @@ internal static class DefaultMechanics
     {
         Id = "shrines",
         Name = "Shrines",
-        IgnoreDistance = true,
         Entries =
         [
             new() { Name = "Shrines", Component = "Shrine", ClickOn = ClickOn.Object, OnlyWhenUnblocked = true },
@@ -35,7 +34,8 @@ internal static class DefaultMechanics
         Id = "essences",
         Name = "Essences",
         Kind = MechanicKind.Essences,
-        Entries = [new() { Name = "Essence Monolith", Paths = ["MiscellaneousObjects/Monolith"] }]
+        // Meant for the EssenceHelper bridge, which is on by default and decides when to use them.
+        Entries = [new() { Name = "Essence Monolith", Paths = ["MiscellaneousObjects/Monolith"], UseCurrency = [LabelCurrency.Exalted, LabelCurrency.Vaal] }]
     };
 
     private static Mechanic Expedition() => new()
@@ -103,9 +103,10 @@ internal static class DefaultMechanics
 
     private static Mechanic Levers()
     {
-        MechanicEntry levers = Off("Levers", null, "Switch_Once", "FlowingMetal_StartButton", "VaalForgeMasterSluceLever",
+        MechanicEntry levers = Off("Levers", "Not tested, 10s wait is inherited", "Switch_Once", "FlowingMetal_StartButton", "VaalForgeMasterSluceLever",
             "4_5_2/Objects/PrisonBossDoorLever", "UniqueReactor_02/Objects/BossPlatformLever");
         levers.LazyReclickSeconds = 10;
+        levers.WaitForInteraction = true;
         return new() { Id = "levers", Name = "Levers", Entries = [levers] };
     }
 
@@ -131,7 +132,7 @@ internal static class DefaultMechanics
                 On("Currency", null, $"Abyss & Chest & Currency & {abyssOnly}"),
                 On("Jewellery", null, $"Abyss & Chest & Jewellery & {abyssOnly}"),
                 On("Generic", null, $"Abyss & Chest & Generic & {abyssOnly}"),
-                Off("Normal Depths", null, $"Abyss/AbyssDepthsChest & !Weapon & !Armour & !Currency & !Jewellery & !Generic & {abyssOnly}")),
+                On("Normal Depths", null, $"Abyss/AbyssDepthsChest & !Weapon & !Armour & !Currency & !Jewellery & !Generic & {abyssOnly}")),
             .. Section("Vaal Beacon", unblocked: false, On("Vaal Beacon Chests", null, "LeagueIncursion/EncounterChest"))
         ];
         entries.ForEach(entry => entry.EntityType = nameof(EntityType.Chest));
@@ -239,7 +240,7 @@ internal static class DefaultMechanics
         static MechanicEntry Other(string rarity, bool enabled) => new()
         {
             Name = $"{rarity} Chests", Enabled = enabled, Paths = [$"/Chests/ & {Strongbox} & !Ultimatum & !Sanctum & !Breach & !Conquerors"], EntityType = nameof(EntityType.Chest),
-            Rarity = [rarity], Fallback = true, WaitForDrops = true
+            Rarity = [rarity], Fallback = true
         };
     }
 
@@ -262,12 +263,12 @@ internal static class DefaultMechanics
                     "/StrongBoxes/StrongboxHigh$", "/StrongBoxes/StrongboxHardMode$"),
                 Box("Armourer (armour)", other, true, "/StrongBoxes/ & Armourer"),
                 Box("Blacksmith (weapons)", other, true, "/StrongBoxes/ & Martial"),
-                Box("Cartographer (waystones and tablets)", other, true, "/StrongBoxes/ & Cartographer & Strongbox"),
+                WithAlchemy(Box("Cartographer (waystones and tablets)", other, true, "/StrongBoxes/ & Cartographer & Strongbox")),
                 Box("Jeweller (jewellery)", other, true, "/StrongBoxes/ & Jeweller & Strongbox"),
                 Box("Large (+ quantity)", other, true, "/StrongBoxes/ & Large & Strongbox"),
                 Box("Ornate (+ rarity)", other, true, "/StrongBoxes/ & Ornate & Strongbox"),
-                Box("Arcane (caster weapons and foci)", other, false, "/StrongBoxes/ & Caster"),
-                Box("Researcher's (currency)", other, false, "/StrongBoxes/ & Research"),
+                Box("Arcane (caster weapons and foci)", other, true, "/StrongBoxes/ & Caster"),
+                WithAlchemy(Box("Researcher's (currency)", other, true, "/StrongBoxes/ & Research")),
                 Box("Solidified Corruption", other, false, "/StrongBoxes/ & Solidified & Corruption"),
                 Box("Trove (mixed loot)", abyss, false, "Chests & Abyss & AbyssStrongboxGeneric"),
                 Box("Coffer (currency)", abyss, false, "Chests & Abyss & AbyssStrongboxCurrency"),
@@ -278,6 +279,12 @@ internal static class DefaultMechanics
                 Landmark("Act 6", true, "StrongBoxes/LandmarkStrongbox/6_6_2LandmarkStrongbox1")
             ]
         };
+
+        static MechanicEntry WithAlchemy(MechanicEntry box)
+        {
+            box.UseCurrency = [LabelCurrency.Alchemy];
+            return box;
+        }
 
         // Campaign strongboxes are always the same ones, so their rarity does not matter.
         static MechanicEntry Landmark(string name, bool enabled, params string[] paths)
@@ -339,7 +346,7 @@ internal static class DefaultMechanics
                         "Items/Expedition/Expedition2LogbookVorana", "Items/Expedition/Expedition2LogbookUhtred",
                         "Items/Expedition/Expedition2LogbookOlroth"),
                     On("Relics", null, "Items/Relics/"),
-                    Off("Skill Gems", null, "Items/Gems/", "Items/Gem/"),
+                    On("Skill Gems", null, "Items/Gems/", "Items/Gem/"),
                     Off("Gold", null, "Items/Gold/", $"{currency}GoldCoin")),
                 .. Section("Wombgifts",
                     On("Lavish", null, "Items/Brequel/FruitCurrency"),

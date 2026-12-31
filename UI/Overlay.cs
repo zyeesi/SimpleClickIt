@@ -1,9 +1,9 @@
 namespace SimpleClickIt.UI;
 
-/// <summary>Writes the state of lazy mode and warnings on the screen, and draws the previews of ranges around the player.</summary>
+/// <summary>Writes whether it is clicking and a warning on the screen, and draws the previews of ranges around the player.</summary>
 internal sealed class Overlay(GameController gameController, ExileCore2.Graphics graphics, SimpleClickItSettings settings)
 {
-    private const int StatusTop = 60;
+    private const float LineGap = 2f;
 
     /// <summary>Distances are in grid units, while circles are drawn in world units.</summary>
     private const float GridToWorld = 250f / 23f;
@@ -15,19 +15,32 @@ internal sealed class Overlay(GameController gameController, ExileCore2.Graphics
 
     private static readonly Color Background = Color.FromArgb(160, 0, 0, 0);
 
-    /// <param name="lazyPause">Why lazy mode is paused, or null while it runs.</param>
-    public void Draw(string? lazyPause, string? warning)
+    /// <param name="pause">Why nothing is clicked, or null while it runs.</param>
+    public void Draw(string? pause, string? warning, string? reachLog)
     {
         DrawPreviews();
-        Vector2 at = new(gameController.Window.GetWindowRectangleTimeCache.Width / 2, StatusTop);
-        if (settings.LazyMode.Value)
-            DrawLine(lazyPause == null ? "Lazy Mode" : $"Lazy Mode: {lazyPause}", lazyPause == null ? Color.LawnGreen : Color.Red);
+        List<(string Text, Color Color)> lines = [];
+        if (settings.ShowStatus.Value)
+            lines.Add(pause == null ? ("SimpleClickIt", Color.LawnGreen) : ($"SimpleClickIt: {pause}", Color.Red));
         if (warning != null)
-            DrawLine(warning, Color.Orange);
+            lines.Add((warning, Color.Orange));
+        if (reachLog != null)
+            lines.Add((reachLog, Color.DeepSkyBlue));
 
-        void DrawLine(string text, Color color)
-            => at.Y += graphics.DrawTextWithBackground(text, at, color, FontAlign.Center, Background).Y + 2;
+        Vector2 window = gameController.Window.GetWindowRectangleTimeCache.Size;
+        Vector2[] sizes = [.. lines.Select(line => graphics.MeasureText(line.Text))];
+        float x = window.X * settings.StatusX.Value / 100f;
+        float y = KeepInside(window.Y * settings.StatusY.Value / 100f, 0, window.Y - sizes.Sum(size => size.Y + LineGap));
+        for (int i = 0; i < lines.Count; i++)
+        {
+            float half = sizes[i].X / 2;
+            graphics.DrawTextWithBackground(lines[i].Text, new Vector2(KeepInside(x, half, window.X - half), y), lines[i].Color, FontAlign.Center, Background);
+            y += sizes[i].Y + LineGap;
+        }
     }
+
+    /// <summary>Text that is longer than the window starts at its edge.</summary>
+    internal static float KeepInside(float value, float min, float max) => Math.Max(min, Math.Min(value, max));
 
     private void DrawPreviews()
     {
@@ -35,7 +48,7 @@ internal sealed class Overlay(GameController gameController, ExileCore2.Graphics
             return;
         (ToggleNode Show, int Distance, Color Color)[] previews =
         [
-            (settings.ShowClickDistance, settings.ClickDistance.Value, Color.LawnGreen),
+            (settings.ShowClickDistance, settings.ClickRange.Value, Color.LawnGreen),
             (settings.LazyModeNormalMonsterPreview, settings.LazyModeNormalMonsterBlockDistance, settings.LazyModeNormalMonsterColor.Value),
             (settings.LazyModeMagicMonsterPreview, settings.LazyModeMagicMonsterBlockDistance, settings.LazyModeMagicMonsterColor.Value),
             (settings.LazyModeRareMonsterPreview, settings.LazyModeRareMonsterBlockDistance, settings.LazyModeRareMonsterColor.Value),

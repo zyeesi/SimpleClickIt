@@ -155,6 +155,36 @@ public sealed class MechanicStoreTests
         store.Mechanics.Should().Contain(mechanic => mechanic.Id == "doors").And.NotContain(mechanic => mechanic.Id == "extra");
     }
 
+    [DataTestMethod]
+    [DataRow("Act 1")]
+    [DataRow("act 1")]
+    [DataRow("Act 1.")]
+    [DataRow("Act: 1")]
+    [DataRow(MechanicStore.ReplacedProfileName)]
+    [DataRow("?")]
+    public void ANewProfileNeverReplacesOne(string name)
+    {
+        MechanicStore store = Open();
+        store.SaveNewProfile("Act 1").Should().BeTrue();
+        string file = Path.Combine(store.ProfilesFolder, "Act 1.json"), saved = File.ReadAllText(file);
+        store.Mechanics[0].Name = "Changed";
+        store.CheckNewProfile(name).Problem.Should().NotBeNull();
+        store.SaveNewProfile(name).Should().BeFalse();
+        File.ReadAllText(file).Should().Be(saved);
+        store.ProfileNames.Should().Equal("Act 1");
+        store.CheckNewProfile("Act: 2.").Should().Be(("Act 2", null));
+    }
+
+    [TestMethod]
+    public void SettingsOfOlderVersionsAreIgnored()
+    {
+        Directory.CreateDirectory(Path.Combine(_folder, "mechanics"));
+        File.WriteAllText(FileOf("mine"), """{ "Name": "Mine", "IgnoreDistance": true, "IgnoreDistanceWithin": 100, "Entries": [ { "Paths": [ "a" ], "WaitForDrops": true, "LazyReclickSeconds": 10 } ] }""");
+        MechanicStore store = Open();
+        store.Problems.Should().BeEmpty();
+        store.Mechanics.Single().Entries.Single().LazyReclickSeconds.Should().Be(10);
+    }
+
     [TestMethod]
     public void AnImportIsSavedAsANewProfileAndChangesNothingYet()
     {

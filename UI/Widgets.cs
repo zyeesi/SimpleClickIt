@@ -27,6 +27,12 @@ internal static class Widgets
     // The text field that is being typed in. Its text is only used once the user is done with it.
     private static string? _activeField;
     private static string _activeText = "";
+    private static string _activeSavedText = "";
+    private static Action<string>? _setActive;
+    private static int _framesSinceDrawn;
+
+    /// <summary>A field that was not drawn for this many frames is no longer on screen.</summary>
+    private const int LeftAfterFrames = 3;
 
     // What was copied last. Its hint says so for a moment.
     private const int CopiedMs = 1_500;
@@ -103,6 +109,16 @@ internal static class Widgets
         Tip(tip);
     }
 
+    /// <summary>A slider for a part of something, such as the width of the window.</summary>
+    public static void PercentSlider(string label, RangeNode<float> node, string tip)
+    {
+        float value = node.Value;
+        ImGui.SetNextItemWidth(SliderWidth);
+        if (ImGui.SliderFloat(label, ref value, node.Min, node.Max, "%.1f%%"))
+            node.Value = Math.Clamp(value, node.Min, node.Max);
+        Tip(tip);
+    }
+
     /// <summary>A checkbox with the slider that belongs to it behind it.</summary>
     public static void ToggleSlider(string label, ToggleNode toggle, RangeNode<int> node, string format, string tip)
     {
@@ -148,14 +164,35 @@ internal static class Widgets
         }
 
         if (ImGui.IsItemActive())
-            (_activeField, _activeText) = (id, text);
+        {
+            // Going straight to a field that is drawn earlier would otherwise lose what was typed in the last one.
+            if (_activeField != id)
+                ApplyField();
+            (_activeField, _activeText, _activeSavedText, _setActive, _framesSinceDrawn) = (id, text, value ?? "", set, 0);
+        }
         else if (_activeField == id)
         {
-            _activeField = null;
-            if (text != (value ?? ""))
-                set(text);
+            // Not what was typed last, because Escape puts the old text back.
+            _activeText = text;
+            ApplyField();
         }
         Tip(tip);
+    }
+
+    /// <summary>Takes over the text of the field that is being typed in.</summary>
+    public static void ApplyField()
+    {
+        (string? field, Action<string>? set) = (_activeField, _setActive);
+        (_activeField, _setActive) = (null, null);
+        if (field != null && _activeText != _activeSavedText)
+            set?.Invoke(_activeText);
+    }
+
+    /// <summary>Call this every frame. A field can go away while it is being typed in, such as when the menu is closed.</summary>
+    public static void ApplyLeftField()
+    {
+        if (_activeField != null && ++_framesSinceDrawn > LeftAfterFrames)
+            ApplyField();
     }
 
     /// <summary>A search field with a button to empty it.</summary>

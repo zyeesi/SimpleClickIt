@@ -1,16 +1,10 @@
 namespace SimpleClickIt.Clicking;
 
 /// <summary>Leaves a target alone for a while when it cannot be clicked, so that it does not hold up the others. For labels, objects and orb buttons alike.</summary>
-internal sealed class Retries(SimpleClickItSettings settings)
+internal sealed class Retries(SimpleClickItSettings settings, Pacing pacing)
 {
-    /// <summary>Something that is still there after being clicked for this long, such as an item behind a wall, is left alone too.</summary>
-    public const int MostClickingMs = 5_000;
-
-    /// <summary>Clicks further apart than this do not belong together.</summary>
-    private const int ClickGapMs = 2_000;
-
     private readonly Dictionary<uint, long> _waiting = [];
-    private readonly Dictionary<uint, (long First, long Last)> _clicks = [];
+    private readonly Dictionary<uint, (int Count, long Last)> _clicks = [];
     private (uint Id, int Count) _misses;
 
     public void Clear()
@@ -32,14 +26,25 @@ internal sealed class Retries(SimpleClickItSettings settings)
         return true;
     }
 
-    /// <summary>Call this for each click on something that should be gone after it.</summary>
+    /// <summary>How many times in a row the cursor did not get onto this target.</summary>
+    public int MissesOf(uint id) => _misses.Id == id ? _misses.Count : 0;
+
+    /// <summary>Call this for each click. Something that is still there after the last one, such as an item behind a wall, is left alone.</summary>
     public void Clicked(uint id, long now)
     {
         ForgetMisses();
-        long first = _clicks.TryGetValue(id, out var clicks) && now - clicks.Last < ClickGapMs ? clicks.First : now;
-        _clicks[id] = (first, now);
-        if (now - first >= MostClickingMs)
+        // What was not clicked for longer than giving up takes gets all tries again.
+        int count = _clicks.TryGetValue(id, out var clicks) && now - clicks.Last < pacing.AfterClickMs + settings.RetryWaitMs.Value ? clicks.Count + 1 : 1;
+        _clicks[id] = (count, now);
+        if (count >= settings.RetriesBeforeGivingUp.Value)
             Wait(id, now);
+    }
+
+    /// <summary>Call this when the clicks did something, so that they no longer count.</summary>
+    public void Worked(uint id)
+    {
+        _clicks.Remove(id);
+        _waiting.Remove(id);
     }
 
     /// <summary>Only misses in a row count, so call this after any click.</summary>

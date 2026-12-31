@@ -5,7 +5,8 @@ using SimpleClickIt.Mechanics;
 namespace SimpleClickIt.UI;
 
 /// <summary>Edits the name of a mechanic and everything that it clicks.</summary>
-internal sealed class MechanicEditor(GameController gameController, MechanicStore store, TargetFinder finder)
+internal sealed class MechanicEditor(GameController gameController, SimpleClickItSettings settings, MechanicStore store, TargetFinder finder,
+    IMechanicOptions options)
 {
     private const int MostOnScreen = 20;
     private const float ObjectRange = 60;
@@ -15,9 +16,15 @@ internal sealed class MechanicEditor(GameController gameController, MechanicStor
     private static readonly (ClickOn Value, string Name)[] ClickOns =
         [(ClickOn.Label, "Label"), (ClickOn.LabelPart, "Part of the label"), (ClickOn.Object, "The object itself, which has no label")];
 
+    private static readonly CurrencyTexts UsualCurrency = new("Currency to use first",
+        "Always uses these before opening it, in this order, with the buttons on its label. One that cannot be used on it is passed over. "
+            + "Something unidentified only takes a Scroll of Wisdom or a Vaal Orb.\n\nThis needs the Currency Quick UI option of the game, under Options > UI.",
+        CanLeaveWithout: true, "When on, it is left alone and a warning is shown while you have none of a ticked currency that it needs. When off, it is opened without.");
+
     private Mechanic? _mechanic;
     private MechanicEntry? _opened;
     private Action? _change;
+    private bool _isDrawing;
 
     public bool IsOpen => _mechanic != null;
 
@@ -27,22 +34,37 @@ internal sealed class MechanicEditor(GameController gameController, MechanicStor
 
     public void Draw()
     {
-        Mechanic mechanic = _mechanic!;
+        _isDrawing = true;
+        try
+        {
+            Draw(_mechanic!);
+        }
+        finally
+        {
+            _isDrawing = false;
+        }
+        (Action? change, _change) = (_change, null);
+        change?.Invoke();
+    }
+
+    private void Draw(Mechanic mechanic)
+    {
         string id = $"{mechanic.Id}/edit";
         if (ImGui.Button("Back"))
-            _change = Close;
+            _change += Close;
         ImGui.SameLine();
         if (Widgets.ConfirmButton("Delete Mechanic", id, $"Delete \"{mechanic.Name}\" and its file?"))
         {
-            _change = () =>
+            _change += () =>
             {
                 store.Delete(mechanic);
                 Close();
             };
         }
 
-        Widgets.TextField("Name", $"{id}/name", mechanic.Name, value => Set(() => mechanic.Name = string.IsNullOrWhiteSpace(value) ? mechanic.Name : value.Trim()));
-        Widgets.TextField("Description", $"{id}/description", mechanic.Description, value => Set(() => mechanic.Description = Text(value)), "Shown as a hint on the mechanic. May be empty.");
+        Widgets.TextField("Name", $"{id}/name", mechanic.Name, value => Set(mechanic, () => mechanic.Name = string.IsNullOrWhiteSpace(value) ? mechanic.Name : value.Trim()));
+        Widgets.TextField("Description", $"{id}/description", mechanic.Description, value => Set(mechanic, () => mechanic.Description = Text(value)), "Shown as a hint on the mechanic. May be empty.");
+        DrawRange(mechanic);
 
         ImGui.Spacing();
         if (ImGui.Button("Add Entry"))
@@ -56,9 +78,20 @@ internal sealed class MechanicEditor(GameController gameController, MechanicStor
             foreach (MechanicEntry entry in section)
                 DrawEntry(mechanic, entry);
         }
+    }
 
-        _change?.Invoke();
-        _change = null;
+    private void DrawRange(Mechanic mechanic)
+    {
+        RangeNode<int> standard = settings.ClickRange;
+        Widgets.Checkbox("Own Click Range", mechanic.ClickRange != null, on => Set(mechanic, () => mechanic.ClickRange = on ? standard.Value : null));
+        ImGui.SameLine();
+        ImGui.BeginDisabled(mechanic.ClickRange == null);
+        ImGui.SetNextItemWidth(200f);
+        int range = mechanic.ClickRange ?? standard.Value;
+        if (ImGui.SliderInt("##ClickRange", ref range, standard.Min, standard.Max))
+            Set(mechanic, () => mechanic.ClickRange = Math.Clamp(range, standard.Min, standard.Max));
+        ImGui.EndDisabled();
+        Widgets.Tip("How close these have to be to be clicked. When off, the Click Range under Controls counts. Currency buttons go by the Currency Range there.");
     }
 
     /// <summary>Lists what is around right now, as the easiest way to find the path of something new.</summary>
@@ -149,7 +182,7 @@ internal sealed class MechanicEditor(GameController gameController, MechanicStor
             Math.Clamp(entry.Paths.Count + 1, 3, 10));
         Field("Item Filter", entry.ItemFilter, value => entry.ItemFilter = Text(value),
             "An ItemFilterLibrary query, for items only.\n\nExample: Rarity == ItemRarity.Rare && ItemLevel >= 75", 3);
-        Error(entry.ItemFilter);
+        Error(entry.ItemFilter, isFile: false);
         Field("Item Filter File", entry.ItemFilterFile, value => entry.ItemFilterFile = Text(value), "Name of an .ifl file in the filters folder, for items only.");
         ImGui.SameLine();
         if (ImGui.SmallButton("Open Folder"))
@@ -157,7 +190,7 @@ internal sealed class MechanicEditor(GameController gameController, MechanicStor
         ImGui.SameLine();
         if (ImGui.SmallButton("Reload"))
             finder.ReloadFilters();
-        Error(entry.ItemFilterFile);
+        Error(entry.ItemFilterFile, isFile: true);
 
         foreach (string rarity in Rarities)
         {
@@ -165,12 +198,14 @@ internal sealed class MechanicEditor(GameController gameController, MechanicStor
             if (ImGui.Checkbox(rarity, ref on))
             {
                 List<string> chosen = [.. Rarities.Where(other => other == rarity ? on : entry.Rarity?.Contains(other, StringComparer.OrdinalIgnoreCase) == true)];
-                Set(() => entry.Rarity = chosen.Count > 0 ? chosen : null);
+                Set(mechanic, () => entry.Rarity = chosen.Count > 0 ? chosen : null);
             }
             ImGui.SameLine();
         }
         ImGui.TextUnformatted("Rarity");
         Widgets.Tip("With none ticked, any rarity will do.");
+
+        DrawCurrency(mechanic, entry);
 
         if (ImGui.TreeNode("More conditions"))
         {
@@ -194,9 +229,12 @@ internal sealed class MechanicEditor(GameController gameController, MechanicStor
                 "Used for what no other entry of any mechanic matches, whether that one is on or off.");
             Check("Block Others While Off", entry.BlockWhenOff, value => entry.BlockWhenOff = value,
                 "While this entry is off, other entries do not click what it matches either. Entries with an item filter still do.");
-            Check("Let Drops Land First", entry.WaitForDrops, value => entry.WaitForDrops = value, "After opening it, items are left alone until no new ones appear.");
-            Number("Wait Before Clicking Again in Lazy Mode (s)", entry.LazyReclickSeconds, value => entry.LazyReclickSeconds = Math.Clamp(value, 0, 600),
-                "For things that stay after a click, such as levers. 0 for no wait.");
+            Number("Wait Before Clicking Again (s)", entry.LazyReclickSeconds, value => entry.LazyReclickSeconds = Math.Clamp(value, 0, 600),
+                "For things that stay after they were used, such as levers. The wait starts once your character has used it, so a click that did nothing is tried again as usual. 0 for no wait.");
+            Check("Wait for Interaction to Finish", entry.WaitForInteraction, value => entry.WaitForInteraction = value,
+                "Only clicks this once your character is done with the last thing, and clicks nothing else until your character is done with this. Without it, the next click does not wait, which is faster.\n\nCurrency buttons always wait for your character to be done.");
+            Check("Bypass Monsters Nearby", entry.BypassMonsters, value => entry.BypassMonsters = value, "Clicks this even while monsters nearby pause clicking.");
+            Check("Bypass Life, ES and Mana", entry.BypassVitals, value => entry.BypassVitals = value, "Clicks this even while low life, energy shield or mana pauses clicking.");
             ImGui.TreePop();
         }
 
@@ -210,19 +248,19 @@ internal sealed class MechanicEditor(GameController gameController, MechanicStor
         }
         ImGui.SameLine();
         if (Widgets.ConfirmButton("Delete Entry", $"{id}/delete", $"Delete \"{entry.Name}\"?"))
-            Set(() => mechanic.Entries.Remove(entry));
+            Set(mechanic, () => mechanic.Entries.Remove(entry));
         ImGui.Spacing();
 
         void Field(string label, string? value, Action<string> set, string? tip = null, int lines = 1)
-            => Widgets.TextField(label, $"{id}/{label}", value, text => Set(() => set(text)), tip, lines: lines);
+            => Widgets.TextField(label, $"{id}/{label}", value, text => Set(mechanic, () => set(text)), tip, lines: lines);
 
-        void Check(string label, bool value, Action<bool> set, string? tip = null) => Widgets.Checkbox(label, value, on => Set(() => set(on)), tip);
+        void Check(string label, bool value, Action<bool> set, string? tip = null) => Widgets.Checkbox(label, value, on => Set(mechanic, () => set(on)), tip);
 
         void Number(string label, int value, Action<int> set, string tip)
         {
             ImGui.SetNextItemWidth(120f);
             if (ImGui.InputInt(label, ref value))
-                Set(() => set(Math.Max(0, value)));
+                Set(mechanic, () => set(Math.Max(0, value)));
             Widgets.Tip(tip);
         }
 
@@ -234,33 +272,71 @@ internal sealed class MechanicEditor(GameController gameController, MechanicStor
             foreach (string option in options)
             {
                 if (ImGui.Selectable($"{(option.Length > 0 ? option : "Any")}##{option}", option == value))
-                    Set(() => set(option));
+                    Set(mechanic, () => set(option));
             }
             ImGui.EndCombo();
         }
     }
 
-    private void Error(string? source)
+    private void DrawCurrency(Mechanic mechanic, MechanicEntry entry)
     {
-        if (source != null && finder.FilterErrors.TryGetValue(source, out string? error))
+        if (entry.ClickOn == ClickOn.Object || entry.HasItemFilter || entry.Paths.Exists(path => path.Contains("Items/", StringComparison.OrdinalIgnoreCase)))
+            return;
+        CurrencyTexts texts = options.TextsFor(mechanic) ?? UsualCurrency;
+        ImGui.SeparatorText(texts.Title);
+        foreach (LabelCurrency currency in Enum.GetValues<LabelCurrency>())
+        {
+            // The label of an essence only has buttons for the other two.
+            if (mechanic.Kind == MechanicKind.Essences && currency is (LabelCurrency.Wisdom or LabelCurrency.Alchemy))
+                continue;
+            bool on = entry.UseCurrency?.Contains(currency) == true;
+            if (ImGui.Checkbox($"{LabelCurrencyInfo.Of(currency).Name}{(currency == LabelCurrency.Exalted ? " (until full)" : "")}", ref on))
+            {
+                List<LabelCurrency> chosen = [.. Enum.GetValues<LabelCurrency>().Where(other => other == currency ? on : entry.UseCurrency?.Contains(other) == true)];
+                Set(mechanic, () => entry.UseCurrency = chosen.Count > 0 ? chosen : null);
+            }
+            ImGui.SameLine();
+        }
+        ImGui.TextDisabled("(?)");
+        Widgets.HoverTip(texts.Tip);
+        ImGui.BeginDisabled(entry.UseCurrency == null || !texts.CanLeaveWithout);
+        Widgets.Checkbox("Leave Alone Without the Currency", entry.LeaveWithoutCurrency, value => Set(mechanic, () => entry.LeaveWithoutCurrency = value));
+        ImGui.EndDisabled();
+        // Hints do not show on something that is disabled.
+        Widgets.Tip(texts.LeaveTip);
+    }
+
+    private void Error(string? source, bool isFile)
+    {
+        if (finder.FilterError(source, isFile) is { } error)
             Widgets.Text(error, Widgets.ErrorColor);
     }
 
     private void Add(MechanicEntry entry)
     {
         _opened = entry;
-        Set(() => _mechanic!.Entries.Add(entry));
+        Mechanic mechanic = _mechanic!;
+        Set(mechanic, () => mechanic.Entries.Add(entry));
     }
 
-    /// <summary>Changes are made once everything is drawn, because they can move an entry to another section.</summary>
-    private void Set(Action change)
+    /// <summary>
+    /// Changes are made once everything is drawn, because they can move an entry to another section. Text can also come in later, when
+    /// its field is no longer drawn. By then the mechanic may have been deleted or replaced.
+    /// </summary>
+    private void Set(Mechanic mechanic, Action change)
     {
-        Mechanic mechanic = _mechanic!;
-        _change += () =>
+        if (_isDrawing)
+            _change += Apply;
+        else
+            Apply();
+
+        void Apply()
         {
+            if (!store.Mechanics.Contains(mechanic))
+                return;
             change();
             store.MarkChanged(mechanic);
-        };
+        }
     }
 
     private static string? Text(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

@@ -1,14 +1,31 @@
+using SimpleClickIt.Mechanics;
+
 namespace SimpleClickIt.Clicking;
 
-/// <summary>What pauses lazy mode by itself: being dead, the grace period, sprinting, dodge rolling, using a skill, low life, energy shield or mana, monsters nearby, a ritual, a locked chest on screen, or a mouse button that is held down.</summary>
+/// <summary>Low life, energy shield or mana, and monsters nearby. These only pause what does not bypass them.</summary>
+internal readonly record struct SoftPause(string? Vitals, string? Monsters)
+{
+    public string? Reason => Vitals ?? Monsters;
+
+    public string? For(MechanicEntry entry) => (entry.BypassVitals ? null : Vitals) ?? (entry.BypassMonsters ? null : Monsters);
+}
+
+/// <summary>What pauses clicking by itself: being dead, the grace period, sprinting, using a skill, low life, energy shield or mana, monsters nearby, a ritual, a locked chest on screen, or a mouse button that is held down.</summary>
 internal sealed class LazyBlocker(GameController gameController, SimpleClickItSettings settings)
 {
     private const int RefreshMs = 50;
     private const string GraceBuff = "grace_period";
 
+    /// <summary>What the game calls picking something up, opening it, or using it.</summary>
+    public const string InteractionSkill = "Interaction";
+
     private string? _reason;
     private long _checkedAt = long.MinValue / 2;
 
+    /// <summary>What some entries can bypass, as of the last <see cref="GetReason"/>.</summary>
+    public SoftPause Soft { get; private set; }
+
+    /// <summary>What pauses everything, or null.</summary>
     public string? GetReason()
     {
         long now = Environment.TickCount64;
@@ -17,7 +34,8 @@ internal sealed class LazyBlocker(GameController gameController, SimpleClickItSe
             _checkedAt = now;
             try
             {
-                _reason = FindDeath() ?? FindGracePeriod() ?? FindMovement() ?? FindSkill() ?? FindLowVital() ?? FindMonsters() ?? FindRitual() ?? FindLockedChest();
+                _reason = FindDeath() ?? FindGracePeriod() ?? FindSprint() ?? FindSkill() ?? FindRitual() ?? FindLockedChest();
+                Soft = new SoftPause(FindLowVital(), FindMonsters());
             }
             catch (Exception)
             {
@@ -42,15 +60,8 @@ internal sealed class LazyBlocker(GameController gameController, SimpleClickItSe
         => gameController.Player.Stats?.GetValueOrDefault(GameStat.InGracePeriod) is > 0
             || gameController.Player.TryGetComponent(out Buffs buffs) && buffs.HasBuff(GraceBuff) ? "Grace period" : null;
 
-    /// <summary>Nothing can be picked up while sprinting or dodge rolling.</summary>
-    private string? FindMovement()
-    {
-        if (gameController.Player.Stats is not { } stats)
-            return null;
-        if (stats.GetValueOrDefault(GameStat.IsSprinting) > 0)
-            return "Sprinting";
-        return stats.GetValueOrDefault(GameStat.IsDodgeRolling) > 0 ? "Dodge rolling" : null;
-    }
+    /// <summary>Hardly anything can be picked up while sprinting.</summary>
+    private string? FindSprint() => gameController.Player.Stats?.GetValueOrDefault(GameStat.IsSprinting) is > 0 ? "Sprinting" : null;
 
     /// <summary>Goes by what the character is doing now. ActorSkill.IsUsing can stay true long after the skill was used, as with Toxic Growth.</summary>
     private string? FindSkill()
@@ -60,8 +71,8 @@ internal sealed class LazyBlocker(GameController gameController, SimpleClickItSe
         return actor.CurrentAction?.Skill?.Name is { } name && IsPlayerSkill(name) ? $"Using {name}" : null;
     }
 
-    /// <summary>The game also lists walking and interacting as skills. Lazy mode's own clicks cause both, so they would make it pause itself.</summary>
-    internal static bool IsPlayerSkill(string name) => !string.IsNullOrWhiteSpace(name) && name is not ("Move" or "Interaction");
+    /// <summary>The game also lists dodge rolling, walking and interacting as skills. A dodge roll counts as one here too, but lazy mode's own clicks cause the other two, so those would make it pause itself.</summary>
+    internal static bool IsPlayerSkill(string name) => !string.IsNullOrWhiteSpace(name) && name is not ("Move" or InteractionSkill);
 
     private string? FindLowVital()
     {

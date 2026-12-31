@@ -1,9 +1,19 @@
 using System.Text;
-using SimpleClickIt.Mechanics;
 
 namespace SimpleClickIt.Clicking;
 
-/// <summary>Reads the parts of labels that have more than a name: its text and the currency buttons of strongboxes and essences.</summary>
+/// <summary>Where a kind of label is known to have its currency buttons.</summary>
+internal enum LabelLayout { Other, Strongbox, Essence }
+
+/// <summary>The currency buttons on a label.</summary>
+/// <param name="Addresses">Of the buttons, and of the rows that hold them.</param>
+/// <param name="Areas">Where the buttons are in the game window.</param>
+internal sealed record LabelButtons(IReadOnlySet<long> Addresses, RectangleF[] Areas)
+{
+    public static readonly LabelButtons None = new(new HashSet<long>(), []);
+}
+
+/// <summary>Reads the parts of labels that have more than a name: its text and its currency buttons.</summary>
 internal static class LabelReader
 {
     /// <summary>The child of an essence's label that holds its currency buttons.</summary>
@@ -12,13 +22,6 @@ internal static class LabelReader
     private const int MostElements = 48;
     private const int DeepestText = 6;
     private const int HoverParents = 6;
-
-    private static bool IsButtonRow(MechanicKind kind, int row) => kind switch
-    {
-        MechanicKind.Strongboxes => row is 1 or 2,
-        MechanicKind.Essences => row == EssenceButtonRow,
-        _ => false
-    };
 
     /// <summary>Every visible line of a label, each between line breaks, or null when there is none.</summary>
     public static string? ReadText(Element label)
@@ -42,33 +45,167 @@ internal static class LabelReader
         }
     }
 
-    /// <summary>The areas of a label that hold currency buttons, which a click to open must avoid.</summary>
-    public static IEnumerable<RectangleF> ButtonAreas(Element label, MechanicKind kind)
+    /// <summary>
+    /// The currency buttons on a label, which a click to open must avoid. They are found by their icon, whatever the label belongs to.
+    /// Those of strongboxes and essences are also found by where they are, in case an icon cannot be read.
+    /// </summary>
+    /// <param name="part">What will be clicked. A button that a mechanic names itself does not count.</param>
+    public static LabelButtons Buttons(Element label, Element part, LabelLayout layout)
     {
+        HashSet<long> wanted = [label.Address];
+        Element? above = part;
+        for (int i = 0; i < MostElements && above is { Address: not 0 } && wanted.Add(above.Address); i++)
+            above = above.Parent;
+
+        HashSet<long> addresses = [];
+        List<RectangleF> areas = [];
         for (int row = 0; row < Math.Min(label.ChildCount, 3); row++)
         {
-            if (!IsButtonRow(kind, row) || label.GetChildAtIndex(row) is not { Address: not 0 } section)
+            if (!IsButtonRow(layout, row) || label.GetChildAtIndex(row) is not { Address: not 0 } section)
                 continue;
+            if (!wanted.Contains(section.Address))
+                addresses.Add(section.Address);
             for (int i = 0; i < Math.Min(section.ChildCount, 16); i++)
             {
                 // The buttons of an essence can be flagged invisible while they are drawn.
-                if (section.GetChildAtIndex(i) is { Address: not 0 } button && (kind == MechanicKind.Essences || button.IsVisible)
-                    && button.GetClientRect() is { Width: > 0, Height: > 0 } rect)
-                    yield return rect;
+                if (section.GetChildAtIndex(i) is { Address: not 0 } button && (layout == LabelLayout.Essence || button.IsVisible))
+                    Add(button);
+            }
+        }
+
+        int remaining = MostElements;
+        FindIcons(label, 0);
+        return new LabelButtons(addresses, [.. areas]);
+
+        void FindIcons(Element element, int depth)
+        {
+            if (remaining-- <= 0 || addresses.Contains(element.Address) || !element.IsVisible)
+                return;
+            bool isButton = IsCurrencyButton(element);
+            if (isButton && !wanted.Contains(element.Address))
+                Add(element);
+            // What is inside of a button is part of it, also for one that a mechanic names.
+            if (isButton && (!wanted.Contains(element.Address) || element.Address == part.Address && part.Address != label.Address) || depth == DeepestText)
+                return;
+            for (int i = 0; i < Math.Min(element.ChildCount, MostElements) && remaining > 0; i++)
+            {
+                if (element.GetChildAtIndex(i) is { Address: not 0 } child)
+                    FindIcons(child, depth + 1);
+            }
+        }
+
+        void Add(Element button)
+        {
+            if (wanted.Contains(button.Address) || !addresses.Add(button.Address))
+                return;
+            if (button.GetClientRect() is { Width: > 0, Height: > 0 } rect)
+                areas.Add(rect);
+        }
+    }
+
+    /// <summary>The icon is the button itself or its first child. With more than one icon in it, it is a row of buttons instead.</summary>
+    private static bool IsCurrencyButton(Element element)
+    {
+        if (IsCurrencyIcon(element.TextureName))
+            return true;
+        if (element.ChildCount == 0 || !IsCurrencyIcon(element.GetChildAtIndex(0)?.TextureName))
+            return false;
+        for (int i = 1; i < Math.Min(element.ChildCount, MostElements); i++)
+        {
+            if (IsCurrencyIcon(element.GetChildAtIndex(i)?.TextureName))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>Whether a button shows this icon.</summary>
+    /// <param name="icon">The end of its texture.</param>
+    public static bool HasIcon(Element button, string icon)
+        => button.TextureName?.EndsWith(icon, StringComparison.OrdinalIgnoreCase) == true
+            || button.ChildCount > 0 && button.GetChildAtIndex(0)?.TextureName?.EndsWith(icon, StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>The currency buttons to choose from on a label. For essences also those that are flagged invisible.</summary>
+    /// <param name="nested">First the ones that are most likely buttons, then the ones that are left.</param>
+    public static List<Element> CurrencyButtons(Element label, LabelLayout layout, bool nested)
+    {
+        if (layout == LabelLayout.Essence)
+            return EssenceButtons(label, nested);
+        List<Element> buttons = [];
+        int remaining = MostElements;
+        if (nested)
+            FindIcons(label, 0);
+        else
+        {
+            for (int row = 0; row < Math.Min(label.ChildCount, 3); row++)
+            {
+                if (!IsButtonRow(layout, row) || label.GetChildAtIndex(row) is not { Address: not 0, IsVisible: true } section)
+                    continue;
+                for (int i = 0; i < Math.Min(section.ChildCount, 16); i++)
+                {
+                    if (section.GetChildAtIndex(i) is { Address: not 0, IsVisible: true } button)
+                        buttons.Add(button);
+                }
+            }
+        }
+        return buttons;
+
+        void FindIcons(Element element, int depth)
+        {
+            if (remaining-- <= 0 || !element.IsVisible)
+                return;
+            if (element.Address != label.Address && IsCurrencyButton(element))
+            {
+                buttons.Add(element);
+                return;
+            }
+            for (int i = 0; depth < DeepestText && i < Math.Min(element.ChildCount, MostElements) && remaining > 0; i++)
+            {
+                if (element.GetChildAtIndex(i) is { Address: not 0 } child)
+                    FindIcons(child, depth + 1);
             }
         }
     }
 
-    /// <summary>Whether the hovered element belongs to the one to click, without being on one of its currency buttons.</summary>
-    public static bool IsOver(Element? hovered, Element target, MechanicKind kind)
+    private static bool IsButtonRow(LabelLayout layout, int row) => layout switch
     {
-        long[] buttonRows = kind == MechanicKind.Normal ? []
-            : [.. Enumerable.Range(0, (int)Math.Min(target.ChildCount, 3)).Where(row => IsButtonRow(kind, row)).Select(row => target.GetChildAtIndex(row)?.Address ?? 0)];
+        LabelLayout.Strongbox => row is 1 or 2,
+        LabelLayout.Essence => row == EssenceButtonRow,
+        _ => false
+    };
+
+    /// <summary>Such as Art/2DItems/Currency/CurrencyAddModToRare.dds, the Exalted Orb.</summary>
+    internal static bool IsCurrencyIcon(string? texture) => texture?.Contains("/Currency", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>The textures on a label, for the reach log.</summary>
+    public static List<string> Textures(Element label)
+    {
+        int remaining = MostElements;
+        List<string> textures = [];
+        Read(label, 0);
+        return textures;
+
+        void Read(Element element, int depth)
+        {
+            if (remaining-- <= 0)
+                return;
+            if (element.TextureName is { Length: > 0 } texture)
+                textures.Add(texture);
+            for (int i = 0; depth < DeepestText && i < Math.Min(element.ChildCount, MostElements) && remaining > 0; i++)
+            {
+                if (element.GetChildAtIndex(i) is { Address: not 0 } child)
+                    Read(child, depth + 1);
+            }
+        }
+    }
+
+    /// <summary>Whether the hovered element belongs to the one to click, without being on a currency button.</summary>
+    public static bool IsOver(Element? hovered, Element target, LabelButtons buttons)
+    {
         for (int i = 0; i < HoverParents && hovered is { Address: not 0 }; i++, hovered = hovered.Parent)
         {
             if (hovered.Address == target.Address)
                 return true;
-            if (Array.IndexOf(buttonRows, hovered.Address) >= 0)
+            if (buttons.Addresses.Contains(hovered.Address))
                 return false;
         }
         return false;
@@ -85,7 +222,7 @@ internal static class LabelReader
     }
 
     /// <summary>The currency buttons of an essence. Some labels have them in the row itself and others in its first child.</summary>
-    public static List<Element> EssenceButtons(Element label, bool nested)
+    private static List<Element> EssenceButtons(Element label, bool nested)
     {
         Element? section = label.ChildCount > EssenceButtonRow ? label.GetChildAtIndex(EssenceButtonRow) : null;
         if (nested)

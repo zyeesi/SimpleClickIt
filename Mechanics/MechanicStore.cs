@@ -163,7 +163,7 @@ internal sealed class MechanicStore
         foreach (Mechanic mechanic in Mechanics)
         {
             Mechanic source = defaults.GetValueOrDefault(mechanic.Id) ?? new Mechanic { Priority = defaults.Count + mechanic.Priority };
-            (mechanic.Priority, mechanic.IgnoreDistance, mechanic.IgnoreDistanceWithin) = (source.Priority, source.IgnoreDistance, source.IgnoreDistanceWithin);
+            mechanic.Priority = source.Priority;
         }
         Mechanics = InPriorityOrder(Mechanics);
         Renumber();
@@ -176,6 +176,20 @@ internal sealed class MechanicStore
 
     public string Export(string name) => JsonConvert.SerializeObject(new MechanicProfile { Name = name, Mechanics = Mechanics }, Json);
 
+    /// <summary>The name that a new profile will really get, and why it cannot be saved under it, or null.</summary>
+    public (string Name, string? Problem) CheckNewProfile(string name)
+    {
+        string clean = CleanFileName(name);
+        return (clean, clean.Length == 0 ? "That name has no characters that a file name can have."
+            : string.Equals(clean, ReplacedProfileName, StringComparison.OrdinalIgnoreCase) ? $"\"{ReplacedProfileName}\" is overwritten each time a profile is loaded."
+            : ProfileNames.Contains(clean, StringComparer.OrdinalIgnoreCase) || File.Exists(ProfileFile(clean)) ? $"There already is a profile \"{clean}\"."
+            : null);
+    }
+
+    /// <summary>Saves the current mechanics as a new profile. One that exists is never replaced.</summary>
+    public bool SaveNewProfile(string name) => CheckNewProfile(name).Problem == null && SaveProfile(name);
+
+    /// <summary>Saves the current mechanics as a profile, over the one that may already have this name.</summary>
     public bool SaveProfile(string name)
     {
         name = CleanFileName(name);
@@ -310,7 +324,6 @@ internal sealed class MechanicStore
     {
         if (string.IsNullOrWhiteSpace(mechanic.Name))
             mechanic.Name = mechanic.Id;
-        mechanic.IgnoreDistanceWithin = Math.Clamp(mechanic.IgnoreDistanceWithin, 10, 500);
         mechanic.Entries = [.. (mechanic.Entries ?? []).Where(entry => entry != null)];
         foreach (MechanicEntry entry in mechanic.Entries)
         {

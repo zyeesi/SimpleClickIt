@@ -10,6 +10,7 @@ public sealed class SimpleClickItPlugin : BaseSettingsPlugin<SimpleClickItSettin
     private MechanicStore _store = null!;
     private TargetFinder _finder = null!;
     private EssenceHelperBridge _essences = null!;
+    private ReachLog _reachLog = null!;
     private ClickLoop _loop = null!;
     private Overlay _overlay = null!;
     private SettingsMenu _menu = null!;
@@ -21,43 +22,52 @@ public sealed class SimpleClickItPlugin : BaseSettingsPlugin<SimpleClickItSettin
         // The state of a key is only known once it is registered.
         Input.RegisterKey(Keys.LButton);
         Input.RegisterKey(Keys.RButton);
-        foreach (HotkeyNodeV2 hotkey in new[] { Settings.ClickLabelKey, Settings.LazyModeDisableKey, Settings.LazyModeHoldPauseKey })
+        foreach (HotkeyNodeV2 hotkey in new[] { Settings.LazyModeDisableKey, Settings.LazyModeHoldPauseKey, Settings.ReachLogKey })
         {
             HeldKey.Register(hotkey);
             hotkey.OnValueChanged += () => HeldKey.Register(hotkey);
         }
 
+        Settings.RaiseShortDelay();
         _store = new MechanicStore(ConfigDirectory);
         ClickGate gate = new(GameController, Settings);
-        MouseDriver mouse = new(GameController, Settings);
+        Pacing pacing = new(Settings, () => GameController.IngameState?.ServerData?.Latency);
+        MouseDriver mouse = new(GameController, Settings, pacing);
         ClickSpots spots = new(new HudAreas(GameController), Settings);
         ButtonClicker buttons = new(mouse, spots);
-        _finder = new TargetFinder(GameController, Settings, _store, new InventoryReader(GameController)) { FiltersFolder = Path.Combine(ConfigDirectory, "filters") };
+        InventoryReader inventory = new(GameController);
+        Ranges ranges = new(Settings);
+        _finder = new TargetFinder(GameController, _store, inventory, ranges) { FiltersFolder = Path.Combine(ConfigDirectory, "filters") };
         _essences = new EssenceHelperBridge(Settings, () => GameController.PluginBridge, () => EssenceHelperBridge.IsPluginEnabled(PluginManager));
-        _loop = new ClickLoop(GameController, Settings, gate, new LazyBlocker(GameController, Settings), mouse, spots, _finder, buttons, _essences,
+        string logFolder = Path.Combine(ConfigDirectory, "logs");
+        _reachLog = new ReachLog(GameController, Settings, logFolder, text => LogError(text));
+        _loop = new ClickLoop(GameController, Settings, gate, new LazyBlocker(GameController, Settings), mouse, spots, _finder, buttons, _essences, _reachLog, inventory, ranges, pacing,
             text => LogError(text));
         _overlay = new Overlay(GameController, Graphics, Settings);
-        _menu = new SettingsMenu(GameController, Settings, gate, _store, _finder, _essences);
+        _menu = new SettingsMenu(GameController, Settings, gate, _store, _finder, new EssenceHelperOptions(Settings, _essences), logFolder);
         return true;
     }
 
     public override void AreaChange(AreaInstance area)
     {
         _loop.Clear();
+        _reachLog.Flush();
         _finder.Clear();
     }
 
     public override void Tick()
     {
+        Widgets.ApplyLeftField();
         _store.SaveWhenIdle();
         _essences.Update();
         _loop.Update();
+        _reachLog.Update();
     }
 
     public override void Render()
     {
         if (GameController.InGame)
-            _overlay.Draw(_loop.LazyPause, Settings.UseEssenceHelperBridge.Value ? _essences.Warning : null);
+            _overlay.Draw(_loop.Pause, _loop.Warning, _reachLog.Status);
     }
 
     public override void DrawSettings()
@@ -69,13 +79,20 @@ public sealed class SimpleClickItPlugin : BaseSettingsPlugin<SimpleClickItSettin
 
     public override void OnClose()
     {
-        _store?.SaveNow();
+        SaveEverything();
         base.OnClose();
     }
 
     public override void OnUnload()
     {
-        _store?.SaveNow();
+        SaveEverything();
         base.OnUnload();
+    }
+
+    private void SaveEverything()
+    {
+        Widgets.ApplyField();
+        _store?.SaveNow();
+        _reachLog?.Flush();
     }
 }

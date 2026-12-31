@@ -2,7 +2,7 @@ using SimpleClickIt.Offsets;
 
 namespace SimpleClickIt.Clicking;
 
-/// <summary>Whether the game is in a state to click in at all, whatever the mode.</summary>
+/// <summary>Whether the game is in a state to click in at all.</summary>
 internal sealed class ClickGate(GameController gameController, SimpleClickItSettings settings)
 {
     private const int RefreshMs = 30;

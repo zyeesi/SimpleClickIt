@@ -27,6 +27,21 @@ internal sealed class InventoryReader(GameController gameController)
         }
     }
 
+    /// <summary>How many of an item there are, over all stacks, or null when the inventory cannot be read.</summary>
+    /// <param name="path">The whole path, because the paths of other orbs can start with the same text.</param>
+    public int? Count(string path)
+    {
+        try
+        {
+            Refresh();
+            return _inventory?.Items?.Where(item => item?.Path == path).Sum(item => item.TryGetComponent(out Stack stack) ? stack.Size : 1);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     private ServerInventory? Read() => gameController.IngameState?.ServerData?.PlayerInventories is { Count: > 0 } inventories ? inventories[0].Inventory : null;
 
     private void Refresh()
