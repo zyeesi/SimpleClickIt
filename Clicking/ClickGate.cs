@@ -10,6 +10,9 @@ internal sealed class ClickGate(GameController gameController, SimpleClickItSett
     /// <summary>Both bytes of GameOffsets.IngameDataPaused are 1.</summary>
     private const ushort Paused = 0x0101;
 
+    /// <summary>Where a side panel has its title, such as "The Market".</summary>
+    private const int TitleIndex = 1;
+
     /// <summary>These stop clicking whatever the settings say.</summary>
     private static readonly (string Name, Func<IngameUIElements, Element?> Read)[] AlwaysBlocking =
     [
@@ -17,49 +20,22 @@ internal sealed class ClickGate(GameController gameController, SimpleClickItSett
         ("Settings", ui => ui.SettingsPanel)
     ];
 
-    private static readonly (string Name, Func<IngameUIElements, Element?> Read)[] Panels =
+    /// <summary>Windows that are in none of the lists the HUD has for open panels, and the two trees, which only their property tells apart.</summary>
+    private static readonly (string Name, Func<IngameUIElements, Element?> Read)[] Windows =
     [
-        ("Left panel", ui => ui.OpenLeftPanel),
-        ("Right panel", ui => ui.OpenRightPanel),
-        ("Inventory", ui => ui.InventoryPanel),
-        ("Stash", ui => ui.StashElement),
-        ("Guild stash", ui => ui.GuildStashElement),
-        ("Merchant", ui => ui.OfflineMerchantPanel),
-        ("World map", ui => ui.WorldMap),
         ("Passive tree", ui => ui.TreePanel),
         ("Atlas tree", ui => ui.AtlasTreePanel),
-        ("Skills", ui => ui.SkillPanel),
-        ("Social", ui => ui.SocialPanel),
-        ("Challenges", ui => ui.ChallengesPanel),
-        ("Help", ui => ui.HelpWindow),
-        ("Shop", ui => ui.MicrotransactionShopWindow),
-        ("Resurrect", ui => ui.ResurrectPanel),
         ("Dialog", ui => ui.NpcDialog),
-        ("Sell", ui => ui.SellWindow),
-        ("Sell", ui => ui.SellWindowHideout),
-        ("Trade", ui => ui.TradeWindow),
-        ("Purchase", ui => ui.PurchaseWindow),
-        ("Purchase", ui => ui.PurchaseWindowHideout),
-        ("Haggle", ui => ui.HaggleWindow),
-        ("Quest reward", ui => ui.QuestRewardWindow),
         ("Popup", ui => ui.PopUpWindow),
+        ("Quest reward", ui => ui.QuestRewardWindow),
+        ("Resurrect", ui => ui.ResurrectPanel),
         ("Instances", ui => ui.InstanceManagerPanel),
+        ("Shop", ui => ui.MicrotransactionShopWindow),
         ("Expedition", ui => ui.Expedition2Window),
-        ("Ritual", ui => ui.RitualWindow),
         ("Ultimatum", ui => ui.UltimatumPanel),
-        ("Sanctum", ui => ui.SanctumFloorWindow),
-        ("Sanctum reward", ui => ui.SanctumRewardWindow),
-        ("Currency exchange", ui => ui.CurrencyExchangePanel),
         ("Anointing", ui => ui.AnointingWindow),
-        ("Disenchant", ui => ui.DisenchantWindow),
         ("Reforging bench", ui => ui.ReforgingBench),
         ("Salvage bench", ui => ui.SalvageBench),
-        ("Gemcutting", ui => ui.GemcuttingWindow),
-        ("Gemcutting", ui => ui.SupportGemcuttingWindow),
-        ("Gemcutting", ui => ui.SpiritGemcuttingWindow),
-        ("Well of Souls", ui => ui.WellOfSoulsWindow),
-        ("Market", ui => ui.MarketPanel),
-        ("Temple console", ui => ui.TempleConsolePanel),
         ("Temple offering", ui => ui.TempleOfferingWindow),
         ("Conquerors army", ui => ui.ConquerorsArmyWindow),
         ("Conquerors battle", ui => ui.ConquerorsBattleWindow),
@@ -126,10 +102,24 @@ internal sealed class ClickGate(GameController gameController, SimpleClickItSett
             return always;
         if (!settings.BlockOnOpenPanels.Value)
             return null;
-        if (FirstOpen(Panels, ui) is { } panel)
-            return panel;
-        return ui.FullscreenPanels?.Exists(IsOpen) == true || ui.LargePanels?.Exists(IsOpen) == true ? "Panel" : null;
+        return SidePanel(ui.OpenLeftPanel, "Left panel")
+            ?? SidePanel(ui.OpenRightPanel, "Right panel")
+            ?? FirstOpen(Windows, ui)
+            ?? FirstOpen(ui.FullscreenPanels)
+            ?? FirstOpen(ui.LargePanels);
     }
+
+    /// <summary>The game keeps whichever panel is open on a side in one place, so this covers all of them: inventory, stash, skills, market and so on.</summary>
+    private static string? SidePanel(Element? panel, string fallback)
+    {
+        if (!IsOpen(panel))
+            return null;
+        string? title = panel!.ChildCount > TitleIndex ? panel.GetChildAtIndex(TitleIndex)?.TextNoTags : null;
+        return PanelNames.IsTitle(title) ? title!.Trim() : fallback;
+    }
+
+    private static string? FirstOpen(List<Element>? panels)
+        => panels?.Find(IsOpen) is { } panel ? PanelNames.FromType(panel.GetType().Name) : null;
 
     private bool IsPaused() => gameController.Memory.Read<ushort>(gameController.IngameState.Data.Address + GameOffsets.IngameDataPaused) == Paused;
 
