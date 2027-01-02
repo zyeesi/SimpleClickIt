@@ -1,12 +1,12 @@
+using SimpleClickIt.Clicking;
+
 namespace SimpleClickIt.UI;
 
-/// <summary>Writes whether it is clicking and a warning on the screen, and draws the previews of ranges around the player.</summary>
-internal sealed class Overlay(GameController gameController, ExileCore2.Graphics graphics, SimpleClickItSettings settings)
+/// <summary>Writes whether it is clicking and a warning on the screen, and draws the previews of ranges around the player and the mouse.</summary>
+internal sealed class Overlay(GameController gameController, ExileCore2.Graphics graphics, SimpleClickItSettings settings, MouseDriver mouse,
+    MouseRadius mouseRadius)
 {
     private const float LineGap = 2f;
-
-    /// <summary>Distances are in grid units, while circles are drawn in world units.</summary>
-    private const float GridToWorld = 250f / 23f;
     private const float CircleThickness = 3f;
     private const int CircleSegments = 64;
 
@@ -16,7 +16,7 @@ internal sealed class Overlay(GameController gameController, ExileCore2.Graphics
     private static readonly Color Background = Color.FromArgb(160, 0, 0, 0);
 
     /// <param name="pause">Why nothing is clicked, or null while it runs.</param>
-    public void Draw(string? pause, string? warning, string? reachLog)
+    public void Draw(string? pause, string? warning, string? clickLog)
     {
         DrawPreviews();
         List<(string Text, Color Color)> lines = [];
@@ -24,8 +24,8 @@ internal sealed class Overlay(GameController gameController, ExileCore2.Graphics
             lines.Add(pause == null ? ("SimpleClickIt", Color.LawnGreen) : ($"SimpleClickIt: {pause}", Color.Red));
         if (warning != null)
             lines.Add((warning, Color.Orange));
-        if (reachLog != null)
-            lines.Add((reachLog, Color.DeepSkyBlue));
+        if (clickLog != null)
+            lines.Add((clickLog, Color.DeepSkyBlue));
 
         Vector2 window = gameController.Window.GetWindowRectangleTimeCache.Size;
         Vector2[] sizes = [.. lines.Select(line => graphics.MeasureText(line.Text))];
@@ -46,6 +46,8 @@ internal sealed class Overlay(GameController gameController, ExileCore2.Graphics
     {
         if (gameController.IsLoading || gameController.Player is not { IsValid: true } player)
             return;
+        if (settings.OnlyNearMouse.Value && settings.ShowMouseRadius.Value && mouseRadius.Circle(mouse.PlayerPosition) is { } circle)
+            graphics.DrawPolyLine(circle.Outline(settings.NearMouseRadius.Value, CircleSegments), Color.Cyan, CircleThickness);
         (ToggleNode Show, int Distance, Color Color)[] previews =
         [
             (settings.ShowClickDistance, settings.ClickRange.Value, Color.LawnGreen),
@@ -59,7 +61,7 @@ internal sealed class Overlay(GameController gameController, ExileCore2.Graphics
         {
             if (!show.Value || distance <= 0)
                 continue;
-            float radius = distance * GridToWorld - drawn.Count(other => other == distance) * CircleGap;
+            float radius = distance * GroundCircle.GridToWorld - drawn.Count(other => other == distance) * CircleGap;
             drawn.Add(distance);
             if (radius > 0)
                 graphics.DrawCircleInWorld(player.Pos, radius, color, CircleThickness, CircleSegments, followTerrain: true);

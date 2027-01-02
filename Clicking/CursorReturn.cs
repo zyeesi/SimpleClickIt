@@ -21,6 +21,23 @@ internal sealed class CursorReturn
         _placedAt = to;
     }
 
+    /// <summary>
+    /// Like <see cref="Placing"/>, for when the cursor is placed again in every frame. Every pixel counts then, or else a slow movement of
+    /// the player would be lost one frame at a time.
+    /// </summary>
+    public void PlacingAgain(Vector2 cursor, Vector2 to)
+    {
+        _moved += cursor - _placedAt;
+        _placedAt = to;
+    }
+
+    /// <summary>Call this after the cursor was placed, with where it really ended up.</summary>
+    public void Placed(Vector2 cursor)
+    {
+        if (Vector2.Distance(cursor, _placedAt) <= SamePlace)
+            _placedAt = cursor;
+    }
+
     public Vector2 Point(Vector2 cursor, Vector2 window) => Vector2.Clamp(_origin + _moved + Movement(cursor), Vector2.Zero, Vector2.Max(Vector2.Zero, window - Vector2.One));
 
     private Vector2 Movement(Vector2 cursor) => Vector2.Distance(cursor, _placedAt) <= SamePlace ? Vector2.Zero : cursor - _placedAt;

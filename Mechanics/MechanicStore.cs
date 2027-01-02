@@ -36,7 +36,7 @@ internal sealed class MechanicStore
 
     public MechanicStore(string configFolder, Func<long>? clock = null)
     {
-        _clock = clock ?? (() => Environment.TickCount64);
+        _clock = clock ?? (() => Clock.Now);
         MechanicsFolder = Path.Combine(configFolder, "mechanics");
         ProfilesFolder = Path.Combine(configFolder, "profiles");
         Load();

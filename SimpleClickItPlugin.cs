@@ -10,8 +10,9 @@ public sealed class SimpleClickItPlugin : BaseSettingsPlugin<SimpleClickItSettin
     private MechanicStore _store = null!;
     private TargetFinder _finder = null!;
     private EssenceHelperBridge _essences = null!;
-    private ReachLog _reachLog = null!;
+    private ClickLog _clickLog = null!;
     private ClickLoop _loop = null!;
+    private MouseDriver _mouse = null!;
     private Overlay _overlay = null!;
     private SettingsMenu _menu = null!;
 
@@ -22,28 +23,29 @@ public sealed class SimpleClickItPlugin : BaseSettingsPlugin<SimpleClickItSettin
         // The state of a key is only known once it is registered.
         Input.RegisterKey(Keys.LButton);
         Input.RegisterKey(Keys.RButton);
-        foreach (HotkeyNodeV2 hotkey in new[] { Settings.LazyModeDisableKey, Settings.LazyModeHoldPauseKey, Settings.ReachLogKey })
+        foreach (HotkeyNodeV2 hotkey in new[] { Settings.LazyModeDisableKey, Settings.LazyModeHoldPauseKey, Settings.LogKey })
         {
             HeldKey.Register(hotkey);
             hotkey.OnValueChanged += () => HeldKey.Register(hotkey);
         }
 
-        Settings.RaiseShortDelay();
+        Settings.RaiseShortStay();
         _store = new MechanicStore(ConfigDirectory);
         ClickGate gate = new(GameController, Settings);
         Pacing pacing = new(Settings, () => GameController.IngameState?.ServerData?.Latency);
-        MouseDriver mouse = new(GameController, Settings, pacing);
+        _mouse = new MouseDriver(GameController, Settings, pacing);
         ClickSpots spots = new(new HudAreas(GameController), Settings);
-        ButtonClicker buttons = new(mouse, spots);
+        ButtonClicker buttons = new(_mouse, spots);
         InventoryReader inventory = new(GameController);
         Ranges ranges = new(Settings);
+        MouseRadius mouseRadius = new(GameController, Settings);
         _finder = new TargetFinder(GameController, _store, inventory, ranges) { FiltersFolder = Path.Combine(ConfigDirectory, "filters") };
         _essences = new EssenceHelperBridge(Settings, () => GameController.PluginBridge, () => EssenceHelperBridge.IsPluginEnabled(PluginManager));
         string logFolder = Path.Combine(ConfigDirectory, "logs");
-        _reachLog = new ReachLog(GameController, Settings, logFolder, text => LogError(text));
-        _loop = new ClickLoop(GameController, Settings, gate, new LazyBlocker(GameController, Settings), mouse, spots, _finder, buttons, _essences, _reachLog, inventory, ranges, pacing,
+        _clickLog = new ClickLog(GameController, Settings, logFolder, text => LogError(text));
+        _loop = new ClickLoop(GameController, Settings, gate, new LazyBlocker(GameController, Settings), _mouse, spots, _finder, buttons, _essences, _clickLog, inventory, ranges, new RitualCircle(GameController), mouseRadius, pacing,
             text => LogError(text));
-        _overlay = new Overlay(GameController, Graphics, Settings);
+        _overlay = new Overlay(GameController, Graphics, Settings, _mouse, mouseRadius);
         _menu = new SettingsMenu(GameController, Settings, gate, _store, _finder, new EssenceHelperOptions(Settings, _essences), logFolder);
         return true;
     }
@@ -51,7 +53,7 @@ public sealed class SimpleClickItPlugin : BaseSettingsPlugin<SimpleClickItSettin
     public override void AreaChange(AreaInstance area)
     {
         _loop.Clear();
-        _reachLog.Flush();
+        _clickLog.Flush();
         _finder.Clear();
     }
 
@@ -60,14 +62,15 @@ public sealed class SimpleClickItPlugin : BaseSettingsPlugin<SimpleClickItSettin
         Widgets.ApplyLeftField();
         _store.SaveWhenIdle();
         _essences.Update();
+        _mouse.Update();
         _loop.Update();
-        _reachLog.Update();
+        _clickLog.Update();
     }
 
     public override void Render()
     {
         if (GameController.InGame)
-            _overlay.Draw(_loop.Pause, _loop.Warning, _reachLog.Status);
+            _overlay.Draw(_loop.Pause, _loop.Warning, _clickLog.Status);
     }
 
     public override void DrawSettings()
@@ -91,8 +94,9 @@ public sealed class SimpleClickItPlugin : BaseSettingsPlugin<SimpleClickItSettin
 
     private void SaveEverything()
     {
+        _mouse?.Stop();
         Widgets.ApplyField();
         _store?.SaveNow();
-        _reachLog?.Flush();
+        _clickLog?.Flush();
     }
 }

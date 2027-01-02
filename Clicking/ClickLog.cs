@@ -3,15 +3,15 @@ using System.Globalization;
 namespace SimpleClickIt.Clicking;
 
 /// <summary>
-/// Writes down what happens after each click: how far away the target was, and when the character walks or starts to interact. It is
-/// there to find out from how far away the game lets the player interact, which it does not tell anywhere. Off until its hotkey is pressed.
+/// Writes down every click and what happens after it: how far away the target was, when the character walks or starts to interact, and how
+/// it ended. Clicks that were called off are in it too, with the reason. Off until its hotkey is pressed.
 /// </summary>
-internal sealed class ReachLog(GameController gameController, SimpleClickItSettings settings, string folder, Action<string> logError)
+internal sealed class ClickLog(GameController gameController, SimpleClickItSettings settings, string folder, Action<string> logError)
 {
     private const int FollowMs = 3_000;
     private const int MostGridSteps = 200;
 
-    private const string Columns = "Click,Ms,Event,Type,Path,RenderName,ClickOn,DistancePlayer,Player.GridPos,GridPos,Player.Positioned.Size,Positioned.Size,"
+    private const string Columns = "Click,Ms,Clock,Event,Type,Path,RenderName,ClickOn,DistancePlayer,Player.GridPos,GridPos,Player.Positioned.Size,Positioned.Size,"
         + "Render.Bounds,Render.InteractCenter,Pos,Action,CurrentAction.Skill.Name,CurrentAction.Target.Id,Id,isMoving,IsTargetable,IsOpened,isTargeted,"
         + "Currency,Count,Aims,Reason,PathfindingValues,TerrainTargetingValues,TextureNames";
 
@@ -30,15 +30,15 @@ internal sealed class ReachLog(GameController gameController, SimpleClickItSetti
     private int _clicks;
 
     /// <summary>For the screen, or null while it is off.</summary>
-    public string? Status => _file != null ? $"Reach log: {_clicks} clicks" : null;
+    public string? Status => _file != null ? $"Logging: {_clicks} clicks" : null;
 
     /// <summary>Call this every frame.</summary>
     public void Update()
     {
-        bool on = _key.Update(HeldKey.IsDown(settings.ReachLogKey), gameController.Window.IsForeground());
+        bool on = _key.Update(HeldKey.IsDown(settings.LogKey), gameController.Window.IsForeground());
         if (on && _file == null)
         {
-            (_file, _clicks) = (Path.Combine(folder, $"reach-{DateTime.Now:yyyyMMdd-HHmmss}.csv"), 0);
+            (_file, _clicks) = (Path.Combine(folder, $"clicks-{DateTime.Now:yyyyMMdd-HHmmss}.csv"), 0);
             Write([Columns]);
         }
         else if (!on && _file != null)
@@ -46,7 +46,7 @@ internal sealed class ReachLog(GameController gameController, SimpleClickItSetti
 
         foreach (Click click in _following.ToArray())
         {
-            string? end = Environment.TickCount64 - click.At >= FollowMs ? "Timeout" : Follow(click);
+            string? end = Clock.Now - click.At >= FollowMs ? "Timeout" : Follow(click);
             if (end != null)
                 Finish(click, end);
         }
@@ -65,7 +65,7 @@ internal sealed class ReachLog(GameController gameController, SimpleClickItSetti
         {
             Entity thing = target.Entity;
             Entity item = thing.TryGetComponent(out WorldItem worldItem) && worldItem.ItemEntity is { Path: not null } inside ? inside : thing;
-            Click click = new(++_clicks, Environment.TickCount64, target, thing.Type.ToString(), item.Path ?? "", thing.RenderName ?? "", currency, count);
+            Click click = new(++_clicks, Clock.Now, target, thing.Type.ToString(), item.Path ?? "", thing.RenderName ?? "", currency, count);
             _following.Add(click);
             Add(click, "Clicked", attempt);
             click.Lines[^1] += "," + Surroundings(click);
@@ -84,7 +84,7 @@ internal sealed class ReachLog(GameController gameController, SimpleClickItSetti
         try
         {
             Entity thing = target.Entity;
-            Click click = new(0, Environment.TickCount64, target, thing.Type.ToString(), thing.Path ?? "", thing.RenderName ?? "", currency, null);
+            Click click = new(0, Clock.Now, target, thing.Type.ToString(), thing.Path ?? "", thing.RenderName ?? "", currency, null);
             Add(click, attempt.Result.ToString(), attempt);
             Write(click.Lines);
         }
@@ -170,7 +170,7 @@ internal sealed class ReachLog(GameController gameController, SimpleClickItSetti
         Write([.. click.Lines, line]);
     }
 
-    private static string Start(Click click, string name) => Row(click.Number, Environment.TickCount64 - click.At, name, click.Type, click.Path, click.Name);
+    private static string Start(Click click, string name) => Row(click.Number, Clock.Now - click.At, Clock.Now, name, click.Type, click.Path, click.Name);
 
     /// <summary>The value of each grid cell on a straight line, from the first point to the second.</summary>
     internal static string ValuesBetween(Vector2 from, Vector2 to, Func<Vector2, int> read)
@@ -207,7 +207,7 @@ internal sealed class ReachLog(GameController gameController, SimpleClickItSetti
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            logError($"The reach log was not written: {e.Message}");
+            logError($"The log was not written: {e.Message}");
         }
     }
 }

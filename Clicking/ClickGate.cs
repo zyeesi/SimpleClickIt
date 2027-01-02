@@ -5,7 +5,7 @@ namespace SimpleClickIt.Clicking;
 /// <summary>Whether the game is in a state to click in at all.</summary>
 internal sealed class ClickGate(GameController gameController, SimpleClickItSettings settings)
 {
-    private const int RefreshMs = 30;
+    public const int RefreshMs = 30;
 
     /// <summary>Both bytes of GameOffsets.IngameDataPaused are 1.</summary>
     private const ushort Paused = 0x0101;
@@ -51,7 +51,7 @@ internal sealed class ClickGate(GameController gameController, SimpleClickItSett
     /// <param name="fresh">Right before a click, check again.</param>
     public string? GetReason(bool fresh = false)
     {
-        long now = Environment.TickCount64;
+        long now = Clock.Now;
         if (fresh || now - _checkedAt >= RefreshMs)
         {
             _reason = Check();

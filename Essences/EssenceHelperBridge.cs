@@ -24,7 +24,7 @@ internal sealed class EssenceHelperBridge(SimpleClickItSettings settings, Func<P
 
     private const int CheckEveryMs = 250;
 
-    private readonly Func<long> _clock = clock ?? (static () => Environment.TickCount64);
+    private readonly Func<long> _clock = clock ?? (static () => Clock.Now);
     private long _passedOverId;
     private long _passedOverUntil;
     private long _nextCheckAt;

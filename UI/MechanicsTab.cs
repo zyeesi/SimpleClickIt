@@ -130,7 +130,7 @@ internal sealed class MechanicsTab(GameController gameController, SimpleClickItS
         ImGui.EndTable();
     }
 
-    private static void Header(int column, string text, Vector4 color)
+    public static void Header(int column, string text, Vector4 color)
     {
         ImGui.TableSetColumnIndex(column);
         ImGui.TableSetBgColor(ImGuiTableBgTarget.CellBg, ImGui.GetColorU32(color));

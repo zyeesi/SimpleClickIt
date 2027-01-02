@@ -4,7 +4,7 @@ namespace SimpleClickIt.Clicking;
 
 /// <summary>
 /// From how far away something is clicked, in grid units. The game ignores a click on something that is much further away than 24, but
-/// currency was used from as far as 71 in the reach logs.
+/// currency was used from as far as 71 in the logs.
 /// </summary>
 internal sealed class Ranges(SimpleClickItSettings settings)
 {

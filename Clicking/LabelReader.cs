@@ -176,7 +176,7 @@ internal static class LabelReader
     /// <summary>Such as Art/2DItems/Currency/CurrencyAddModToRare.dds, the Exalted Orb.</summary>
     internal static bool IsCurrencyIcon(string? texture) => texture?.Contains("/Currency", StringComparison.OrdinalIgnoreCase) == true;
 
-    /// <summary>The textures on a label, for the reach log.</summary>
+    /// <summary>The textures on a label, for the log.</summary>
     public static List<string> Textures(Element label)
     {
         int remaining = MostElements;

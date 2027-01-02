@@ -83,7 +83,7 @@ internal sealed class MechanicEditor(GameController gameController, SimpleClickI
     private void DrawRange(Mechanic mechanic)
     {
         RangeNode<int> standard = settings.ClickRange;
-        Widgets.Checkbox("Own Click Range", mechanic.ClickRange != null, on => Set(mechanic, () => mechanic.ClickRange = on ? standard.Value : null));
+        Widgets.Checkbox("Own Interact Range", mechanic.ClickRange != null, on => Set(mechanic, () => mechanic.ClickRange = on ? standard.Value : null));
         ImGui.SameLine();
         ImGui.BeginDisabled(mechanic.ClickRange == null);
         ImGui.SetNextItemWidth(200f);
@@ -91,7 +91,7 @@ internal sealed class MechanicEditor(GameController gameController, SimpleClickI
         if (ImGui.SliderInt("##ClickRange", ref range, standard.Min, standard.Max))
             Set(mechanic, () => mechanic.ClickRange = Math.Clamp(range, standard.Min, standard.Max));
         ImGui.EndDisabled();
-        Widgets.Tip("How close these have to be to be clicked. When off, the Click Range under Controls counts. Currency buttons go by the Currency Range there.");
+        Widgets.Tip("How close your character has to be to these to click them. When off, the Interact Range under Controls counts. Currency buttons go by the Currency Button Range there.");
     }
 
     /// <summary>Lists what is around right now, as the easiest way to find the path of something new.</summary>

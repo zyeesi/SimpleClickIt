@@ -18,16 +18,54 @@ It starts clicking by itself as soon as you enable the plugin.
 
 ## Clicking
 
+The Controls tab is a flow chart of everything below. Each setting is in the step that it changes.
+
 SimpleClickIt is made for WASD movement. You move, and it clicks what comes within range of your character, without a hotkey.
 
-There are two ranges under Controls:
+There are two ranges under Controls, both measured from your character:
 
 | Range | Default | What it is for |
 |---|---|---|
-| **Click Range** | 24 | picking up, opening and using things |
-| **Currency Range** | 72 | the currency buttons on labels, which the game lets you use from further away |
+| **Interact Range** | 24 | picking up, opening and using things |
+| **Currency Button Range** | 72 | the currency buttons on labels, which the game lets you use from further away |
 
-The game ignores most clicks from further away than that. A mechanic can have its own click range: press **Edit** on it and tick **Own Click Range**.
+The game ignores most clicks from further away than that. A mechanic can have its own range: press **Edit** on it and tick **Own Interact Range**.
+
+During a ritual, only what is inside of its circle is clicked, which is within 92 of the altar. Labels outside of it still show, but the game doesn't let you click them until the ritual is over.
+
+### Only near your mouse
+
+Turn on **Click Near Mouse** to choose with your mouse what gets clicked. A label or object is then only clicked once it is near your mouse as well as within range of your character. It is off by default.
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Mouse Radius** | 15 | how far from your mouse it can be, in the same units as the ranges above |
+| **Show Preview** | off | draws the radius around your mouse |
+
+**Click the Closest Part of a Label** is something else: it only sets where a label is clicked. The mouse goes to the part that is closest to it, instead of travelling across the whole label. It is on by default.
+
+### Putting the mouse back
+
+After a click, the mouse goes back to where you had it, plus what you moved it in the meantime. With several things to click, **Go Straight to the Next Target** takes it from one to the next and only puts it back after the last one. Turn that off to have it put back after each click. Both are on by default.
+
+**Stay After a Click** (20 ms) is how long the mouse stays on what it clicked before it goes anywhere, so that the game notices the click.
+
+While your character is busy with one thing, the game remembers one more click, and another one would replace it. So in a pile of items, the mouse already goes to the next one, but only clicks it once your character starts on the one before it.
+
+### Smooth mouse movement
+
+With **Smooth Mouse Movement** on, the mouse glides to what it clicks and back, and adds what you move it in the meantime. It is on by default. When off, the mouse jumps there and back, which keeps it away from where you aim for a little less time.
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Move Time** | 40 ms | how long the way to a far target takes. Short ways take down to half of it. |
+| **Smooth Mouse Return Time** | 40 ms | the same for the way back. It is next to **Put the Mouse Back**. |
+| **Curve** | 6% | how much the way can bend to the side |
+| **Overshoot** | 0% | how far it goes past the target before it comes back to it |
+
+Either way, the mouse stays on what it is about to click, also while you run.
+
+### Keys
 
 | Key | What it does |
 |---|---|
@@ -36,17 +74,23 @@ The game ignores most clicks from further away than that. A mechanic can have it
 
 ### What stops it
 
-Nothing is clicked in towns and hideouts, while the game is paused, while the chat is open, or while the game is not in front. **Stop While a Panel Is Open** adds every other panel, and is on by default.
+Nothing is clicked while you are dead, in towns and hideouts, while the game is paused, loading or not in front, or while the chat or the game's options are open.
 
-It also pauses:
+Step 2 under Controls lists everything else that can pause it, in two columns. The arrows move something from one to the other.
 
-- while you are dead, during the grace period after entering an area, while sprinting, during a ritual, and while a locked chest is on screen
-- while you hold the left or right mouse button (optional, off by default)
-- while you use a skill, which includes dodge rolling (optional)
-- when enough normal, magic, rare or unique monsters are nearby. By default, only a unique one counts.
-- when your life, energy shield or mana is below a limit you set. By default, that is 40% for life and energy shield, and off for mana.
+| Pause | Default | When |
+|---|---|---|
+| **Panel Open** | pauses | any other panel or dialog is open |
+| **Mouse Outside the Game** | pauses | your mouse is not in the game window |
+| **Left Mouse Button Held**, **Right Mouse Button Held** | doesn't pause | you hold that button |
+| **Using a Skill** | pauses | you use any skill, which includes dodge rolling |
+| **Sprinting** | pauses | you sprint |
+| **Grace Period** | pauses | after you enter an area, until you do something |
+| **Locked Chest on Screen** | pauses | a chest that needs a key is on screen. This pauses everything instead of only skipping that chest. It comes from the previous plugin, and I'm too lazy to fix it for now. |
+| **Monsters Nearby** | pauses | enough normal, magic, rare or unique monsters are close. By default, only a unique one counts. |
+| **Low Life, ES or Mana** | pauses | one of them is below a limit you set. By default, that is 40% for life and energy shield, and off for mana. |
 
-An entry can ignore the last two: press **Edit** on its mechanic and tick **Bypass Monsters Nearby** or **Bypass Life, ES and Mana** under How to click.
+Click one of the last two to change its limits. An entry can ignore them: press **Edit** on its mechanic and tick **Bypass Monsters Nearby** or **Bypass Life, ES and Mana** under How to click.
 
 A status on screen shows whether it is running or why it is paused. Under Controls you can hide it or move it.
 
@@ -104,7 +148,7 @@ Under **Profiles** you can save all your mechanics under a name, load them again
 
 ## Priority
 
-The Priority tab sets what is clicked first. Everything within range goes by this list, and within one mechanic the closest comes first.
+The Priority tab sets what is clicked first. Everything that can be clicked at that moment goes by this list, and within one mechanic the closest comes first.
 
 ## Essences
 
@@ -129,9 +173,9 @@ Settings are saved in the `config` folder of ExileCore2:
 - `config/SimpleClickIt/mechanics`: one JSON file for each mechanic
 - `config/SimpleClickIt/profiles`: saved profiles
 - `config/SimpleClickIt/filters`: your `.ifl` files
-- `config/SimpleClickIt/logs`: reach logs
+- `config/SimpleClickIt/logs`: logs of every click
 
-`Numpad 3` starts and stops a reach log. You can change the key under Controls. It writes down how far away things are when they are clicked, and is only there for work on the plugin.
+`Numpad 3` starts and stops logging, such as for one map. You can change the key under Controls. It writes down every click: what was clicked and from how far away, what your character did then, and whether it worked. It is only there to find out why something isn't clicked well.
 
 If there is no `mechanics` folder, it is created with the defaults.
 

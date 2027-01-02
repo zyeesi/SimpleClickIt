@@ -217,23 +217,60 @@ public sealed class InventoryAndMouseTests
         globes.Any(area => ClickPoint.Holds(area, new Vector2(2460, 1400))).Should().BeTrue();
         globes.Any(area => ClickPoint.Holds(area, window / 2)).Should().BeFalse();
     }
+}
 
-    [TestMethod]
-    public void TheMouseEndsWhereItShouldAndStaysInTheWindow()
+[TestClass]
+public sealed class GroundCircleTests
+{
+    /// <summary>A camera that looks down at an angle, as read from the game at 2560 x 1440.</summary>
+    private static Vector2 ToScreen(Vector3 at)
     {
-        RectangleF window = new(0, 0, 1920, 1080);
-        Random random = new(1);
-        for (int i = 0; i < 100; i++)
+        Matrix4x4 camera = new(1.331697f, 2.0650313f, 0.45557833f, 0.44026476f, -1.6371307f, 2.0650313f, 0.45557833f, 0.44026476f,
+            -0.2714358f, -2.3236806f, 0.80973566f, 0.7825176f, 416.40695f, -12100.936f, -189.86165f, 16.520264f);
+        Vector4 point = Vector4.Transform(new Vector4(at, 1), camera);
+        return new Vector2((point.X / point.W + 1) * 1280, (1 - point.Y / point.W) * 720);
+    }
+
+    private static readonly Vector3 Player = new(2844.6528f, 3129.0327f, 0);
+
+    [DataTestMethod]
+    [DataRow(0f, 0f)]
+    [DataRow(20f, 0f)]
+    [DataRow(0f, -30f)]
+    [DataRow(-25f, 40f)]
+    public void ItMeasuresLikeTheRangesAroundTheCharacter(float x, float y)
+    {
+        Vector3 mouse = Player + new Vector3(x, y, 0) * GroundCircle.GridToWorld;
+        GroundCircle circle = GroundCircle.Around(ToScreen(mouse), Player, ToScreen)!.Value;
+        foreach (Vector2 way in new[] { Vector2.UnitX, -Vector2.UnitX, Vector2.UnitY, -Vector2.UnitY })
         {
-            Vector2 start = new(random.Next(1920), random.Next(1080)), end = new(random.Next(1920), random.Next(1080));
-            MousePath path = MousePath.Create(start, end, window, random.Next(1, 21), random.NextSingle() * 2 - 1);
-            path.DurationMs.Should().BeInRange(0, 220);
-            path.At(0).Should().Be(path.DurationMs == 0 ? end : start);
-            path.At(path.DurationMs).Should().Be(end);
-            for (int t = 0; t <= path.DurationMs; t += 5)
-                ClickPoint.Holds(window, path.At(t)).Should().BeTrue();
+            Vector2 at = ToScreen(mouse + new Vector3(way * 10 * GroundCircle.GridToWorld, 0));
+            circle.DistanceTo(new RectangleF(at.X, at.Y, 0.01f, 0.01f)).Should().BeApproximately(10, 0.8f);
         }
     }
+
+    [TestMethod]
+    public void TheClosestPartOfALabelCounts()
+    {
+        GroundCircle circle = new(new Vector2(100, 100), new Vector2(10, 0), new Vector2(0, 5));
+        circle.DistanceTo(new RectangleF(50, 90, 100, 20)).Should().Be(0, "the mouse is on it");
+        circle.DistanceTo(new RectangleF(130, 0, 200, 200)).Should().BeApproximately(3, 0.001f);
+        circle.DistanceTo(new RectangleF(0, 120, 200, 20)).Should().BeApproximately(4, 0.001f);
+        circle.DistanceTo(new RectangleF(130, 120, 200, 20)).Should().BeApproximately(5, 0.001f, "its corner is the closest");
+    }
+
+    [TestMethod]
+    public void TheOutlineIsAsFarAwayAsTheRadius()
+    {
+        GroundCircle circle = GroundCircle.Around(new Vector2(700, 400), Player, ToScreen)!.Value;
+        Vector2[] outline = circle.Outline(15, 64);
+        outline[0].Should().Be(outline[^1]);
+        outline.Should().OnlyContain(point => Math.Abs(circle.DistanceTo(new RectangleF(point.X, point.Y, 0, 0)) - 15) < 0.01f);
+    }
+
+    [TestMethod]
+    public void WithoutACameraThereIsNoCircle()
+        => GroundCircle.Around(new Vector2(700, 400), Player, _ => Vector2.Zero).Should().BeNull();
 }
 
 [TestClass]
@@ -249,15 +286,15 @@ public sealed class LabelButtonTests
 }
 
 [TestClass]
-public sealed class ReachLogTests
+public sealed class ClickLogTests
 {
     [TestMethod]
     public void CellsAreWrittenTheSameInEveryLanguage()
-        => ReachLog.Row(1.5f, null, "a, \"b\"", new Vector2(1.25f, 2), true).Should().Be("1.5,,\"a, \"\"b\"\"\",1.25 2,True");
+        => ClickLog.Row(1.5f, null, "a, \"b\"", new Vector2(1.25f, 2), true).Should().Be("1.5,,\"a, \"\"b\"\"\",1.25 2,True");
 
     [TestMethod]
     public void ValuesAreReadFromThePlayerToTheTarget()
-        => ReachLog.ValuesBetween(new Vector2(0, 0), new Vector2(3, 0), at => (int)at.X).Should().Be("0 1 2 3");
+        => ClickLog.ValuesBetween(new Vector2(0, 0), new Vector2(3, 0), at => (int)at.X).Should().Be("0 1 2 3");
 }
 
 [TestClass]
@@ -462,6 +499,49 @@ public sealed class CursorReturnTests
     }
 
     [TestMethod]
+    public void AfterSeveralTargetsInARowItGoesBackToWhereItWasBeforeTheFirst()
+    {
+        Vector2 hand = new(8, -6), cursor = Origin;
+        _return.Start(Origin);
+        foreach (Vector2 label in new Vector2[] { new(400, 300), new(500, 320), new(450, 500) })
+        {
+            _return.Placing(cursor, label);
+            cursor = label + hand;
+        }
+        _return.Point(cursor, Window).Should().Be(Origin + 3 * hand);
+    }
+
+    [TestMethod]
+    public void ASlowMovementCountsWhileItFollowsALabel()
+    {
+        Vector2 hand = new(1, 0), slide = new(-5, 3), at = Label;
+        _return.Start(Origin);
+        _return.Placing(Origin, at);
+        for (int frame = 0; frame < 10; frame++)
+        {
+            _return.PlacingAgain(at + hand, at + slide);
+            at += slide;
+            _return.Placed(at);
+        }
+        _return.Point(at, Window).Should().Be(Origin + 10 * hand);
+    }
+
+    [TestMethod]
+    public void APlacedCursorThatIsAPixelOffDoesNotAddUp()
+    {
+        Vector2 off = new(1, 0), at = Label;
+        _return.Start(Origin);
+        _return.Placing(Origin, at);
+        _return.Placed(at + off);
+        for (int frame = 0; frame < 10; frame++)
+        {
+            _return.PlacingAgain(at + off, at);
+            _return.Placed(at + off);
+        }
+        _return.Point(at + off, Window).Should().Be(Origin);
+    }
+
+    [TestMethod]
     public void ItStaysInTheWindowAndEachStartForgetsTheLast()
     {
         _return.Start(Origin);
@@ -515,6 +595,84 @@ public sealed class InteractionsTests
 }
 
 [TestClass]
+public sealed class WaitingClicksTests
+{
+    private const uint A = 1, B = 2, C = 3;
+    private const int Patience = 200;
+    private readonly WaitingClicks _clicks = new();
+
+    [TestMethod]
+    public void TwoClicksGoOutRightAwayAndTheThirdWaitsUntilTheSecondIsStarted()
+    {
+        _clicks.Clicked(A, Patience, 0);
+        _clicks.IsFull(50).Should().BeFalse("the character starts on the first one");
+        _clicks.Clicked(B, Patience, 50);
+        _clicks.IsFull(100).Should().BeTrue();
+        _clicks.Update(A, Patience, 150);
+        _clicks.IsFull(150).Should().BeTrue("the second one is next");
+        _clicks.Update(B, Patience, 280);
+        _clicks.IsFull(280).Should().BeFalse("nothing waits any more");
+        _clicks.Clicked(C, Patience, 290);
+        _clicks.IsFull(300).Should().BeTrue();
+    }
+
+    [TestMethod]
+    public void TheTimeForTheNextOneStartsOnceTheCharacterGetsToTheOneBeforeIt()
+    {
+        _clicks.Clicked(A, Patience, 0);
+        _clicks.Clicked(B, Patience, 50);
+        _clicks.Update(A, Patience, 150);
+        _clicks.IsFull(349).Should().BeTrue();
+        _clicks.IsFull(350).Should().BeFalse("the click did nothing");
+    }
+
+    [TestMethod]
+    public void AClickThatDoesNothingStopsWaiting()
+    {
+        _clicks.Update(A, Patience, 0);
+        _clicks.Clicked(B, Patience, 10);
+        _clicks.Update(A, Patience, 100);
+        _clicks.IsFull(209).Should().BeTrue();
+        _clicks.IsFull(210).Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void WhatWasClickedBeforeTheStartedOneIsNoLongerWaitedFor()
+    {
+        _clicks.Clicked(A, Patience, 0);
+        _clicks.Clicked(B, Patience, 50);
+        _clicks.Update(B, Patience, 150);
+        _clicks.IsFull(150).Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void SomethingThePlayerClickedKeepsTheCharacterBusyToo()
+    {
+        _clicks.Update(C, Patience, 0);
+        _clicks.IsFull(0).Should().BeFalse();
+        _clicks.Clicked(A, Patience, 10);
+        _clicks.IsFull(20).Should().BeTrue();
+    }
+
+    [TestMethod]
+    public void ClickingTheSameThingAgainCountsOnce()
+    {
+        _clicks.Clicked(A, Patience, 0);
+        _clicks.Clicked(A, Patience, 100);
+        _clicks.IsFull(150).Should().BeFalse();
+    }
+
+    [TestMethod]
+    public void NothingWaitsInANewArea()
+    {
+        _clicks.Update(C, Patience, 0);
+        _clicks.Clicked(A, Patience, 0);
+        _clicks.Clear();
+        _clicks.IsFull(10).Should().BeFalse();
+    }
+}
+
+[TestClass]
 public sealed class PacingTests
 {
     [DataTestMethod]
@@ -529,11 +687,11 @@ public sealed class PacingTests
     }
 
     [TestMethod]
-    public void AShorterDelayFromBeforeCountsAsTheShortestOne()
+    public void AShorterStayFromBeforeCountsAsTheShortestOne()
     {
         SimpleClickItSettings settings = Newtonsoft.Json.JsonConvert.DeserializeObject<SimpleClickItSettings>("{\"LazyModeRestoreCursorDelayMs\":{\"Value\":0}}")!;
-        settings.RaiseShortDelay();
-        settings.LazyModeRestoreCursorDelayMs.Value.Should().Be(10);
+        settings.RaiseShortStay();
+        settings.StayAfterClickMs.Value.Should().Be(10);
     }
 }
 
@@ -583,6 +741,21 @@ public sealed class AimingTests
         labels.Refresh();
         labels.Value[0].Address.Should().Be(2);
     }
+}
+
+[TestClass]
+public sealed class RitualCircleTests
+{
+    [TestMethod]
+    [DataRow(1766, 1380, true)]
+    [DataRow(1766, 1472, true)]
+    [DataRow(1766, 1473, false)]
+    [DataRow(1725, 1491, false)]
+    public void OnlyWhatIsInsideOfTheCircleIsClicked(float x, float y, bool expected)
+        => RitualCircle.Allows(new Vector2(1766, 1380), new Vector2(x, y)).Should().Be(expected);
+
+    [TestMethod]
+    public void EverythingIsClickedWithoutARitual() => RitualCircle.Allows(null, new Vector2(5000, 5000)).Should().BeTrue();
 }
 
 [TestClass]

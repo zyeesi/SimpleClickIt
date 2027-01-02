@@ -10,10 +10,11 @@ internal readonly record struct SoftPause(string? Vitals, string? Monsters)
     public string? For(MechanicEntry entry) => (entry.BypassVitals ? null : Vitals) ?? (entry.BypassMonsters ? null : Monsters);
 }
 
-/// <summary>What pauses clicking by itself: being dead, the grace period, sprinting, using a skill, low life, energy shield or mana, monsters nearby, a ritual, a locked chest on screen, or a mouse button that is held down.</summary>
+/// <summary>What pauses clicking by itself: being dead, the grace period, sprinting, using a skill, low life, energy shield or mana, monsters nearby, a locked chest on screen, or a mouse button that is held down. All but being dead can be turned off.</summary>
 internal sealed class LazyBlocker(GameController gameController, SimpleClickItSettings settings)
 {
-    private const int RefreshMs = 50;
+    /// <summary>Most of it searches through everything nearby, which takes too long for every frame.</summary>
+    public const int RefreshMs = 50;
     private const string GraceBuff = "grace_period";
 
     /// <summary>What the game calls picking something up, opening it, or using it.</summary>
@@ -28,22 +29,41 @@ internal sealed class LazyBlocker(GameController gameController, SimpleClickItSe
     /// <summary>What pauses everything, or null.</summary>
     public string? GetReason()
     {
-        long now = Environment.TickCount64;
+        long now = Clock.Now;
         if (now - _checkedAt >= RefreshMs)
         {
             _checkedAt = now;
             try
             {
-                _reason = FindDeath() ?? FindGracePeriod() ?? FindSprint() ?? FindSkill() ?? FindRitual() ?? FindLockedChest();
-                Soft = new SoftPause(FindLowVital(), FindMonsters());
+                _reason = FindDeath()
+                    ?? (settings.PauseInGracePeriod.Value ? FindGracePeriod() : null)
+                    ?? (settings.PauseWhileSprinting.Value ? FindSprint() : null)
+                    ?? FindSkill()
+                    ?? (settings.PauseNearLockedChests.Value ? FindLockedChest() : null);
+                Soft = new SoftPause(settings.PauseOnLowVitals.Value ? FindLowVital() : null, settings.PauseNearMonsters.Value ? FindMonsters() : null);
             }
             catch (Exception)
             {
                 _reason = "Surroundings are unreadable";
             }
         }
+        else
+            _reason ??= FindNewSkill();
 
         return HeldButton() ?? _reason;
+    }
+
+    /// <summary>For every frame, so that the player has the mouse back as soon as possible. It then pauses at least until the next full check.</summary>
+    private string? FindNewSkill()
+    {
+        try
+        {
+            return FindSkill();
+        }
+        catch (Exception)
+        {
+            return "Surroundings are unreadable";
+        }
     }
 
     private string? HeldButton()
@@ -117,17 +137,10 @@ internal sealed class LazyBlocker(GameController gameController, SimpleClickItSe
         return null;
     }
 
-    /// <summary>These hold the player inside of the circle while a ritual is going on.</summary>
-    private string? FindRitual()
-    {
-        foreach (Entity entity in gameController.EntityListWrapper.OnlyValidEntities)
-        {
-            if (entity.Path?.Contains("RitualBlocker", StringComparison.Ordinal) == true)
-                return "Ritual in progress";
-        }
-        return null;
-    }
-
+    /// <summary>
+    /// From the previous plugin. Some chests need a key, and this pauses everything while one is on screen. Only leaving that chest alone would
+    /// be better, but that is not done yet.
+    /// </summary>
     private string? FindLockedChest()
     {
         RectangleF window = new(0, 0, gameController.Window.GetWindowRectangleTimeCache.Width, gameController.Window.GetWindowRectangleTimeCache.Height);

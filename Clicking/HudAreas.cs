@@ -21,7 +21,7 @@ internal sealed class HudAreas(GameController gameController)
     /// <param name="point">In the game window, counted from its top left corner.</param>
     public bool IsClickable(Vector2 point)
     {
-        if (Environment.TickCount64 - _refreshedAt >= RefreshMs)
+        if (Clock.Now - _refreshedAt >= RefreshMs)
             Refresh();
         return point.X >= WindowEdge && point.Y >= WindowEdge && point.X <= _size.X - WindowEdge && point.Y <= _size.Y - WindowEdge
             && !_covered.Exists(area => ClickPoint.Holds(area, point));
@@ -29,7 +29,7 @@ internal sealed class HudAreas(GameController gameController)
 
     private void Refresh()
     {
-        _refreshedAt = Environment.TickCount64;
+        _refreshedAt = Clock.Now;
         _size = gameController.Window.GetWindowRectangleTimeCache.Size;
         List<RectangleF> covered = [.. Globes(_size)];
         if (gameController.IngameState?.IngameUi is { } ui)

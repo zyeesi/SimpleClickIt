@@ -4,8 +4,8 @@ namespace SimpleClickIt.Clicking;
 /// <param name="latency">In milliseconds, or null when it cannot be read.</param>
 internal sealed class Pacing(SimpleClickItSettings settings, Func<int?> latency)
 {
-    /// <summary>The reach logs of 2026-12-30, at a latency of about 67 ms: 254 of 263 interactions and all 30 used orbs took less than 3 times that.</summary>
-    private const int RoundTrips = 3;
+    /// <summary>The logs of 2026-12-30, at a latency of about 67 ms: 254 of 263 interactions and all 30 used orbs took less than 3 times that.</summary>
+    public const int RoundTrips = 3;
 
     /// <summary>By when the game has reacted to nearly every click.</summary>
     public int ReactionMs => latency() is > 0 and var ms ? RoundTrips * ms : settings.SameTargetWaitMs.Value;

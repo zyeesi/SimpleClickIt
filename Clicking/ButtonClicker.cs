@@ -5,7 +5,7 @@ namespace SimpleClickIt.Clicking;
 /// <summary>Clicks the currency buttons on labels, and only after reading what a button is for.</summary>
 internal sealed class ButtonClicker(MouseDriver mouse, ClickSpots spots)
 {
-    private const int SearchMs = 1_000;
+    public const int SearchMs = 1_000;
 
     /// <summary>
     /// Whether the button is there, but with no spot that a click would reach: other labels or the game's own interface lie over it,

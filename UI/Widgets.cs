@@ -50,6 +50,37 @@ internal static class Widgets
         ImGui.PopStyleColor();
     }
 
+    /// <summary>Wrapped text in which **this** is bold. There is no bold font, so those words are drawn twice, a little apart, and in the brighter normal colour.</summary>
+    public static void RichText(string text, Vector4 color)
+    {
+        ImDrawListPtr list = ImGui.GetWindowDrawList();
+        Vector2 corner = ImGui.GetCursorScreenPos(), at = corner;
+        float width = ImGui.GetContentRegionAvail().X, space = ImGui.CalcTextSize(" ").X, line = ImGui.GetTextLineHeight();
+        uint normal = ImGui.GetColorU32(color), bright = ImGui.GetColorU32(ImGuiCol.Text);
+        string[] parts = text.Split("**");
+        for (int i = 0; i < parts.Length; i++)
+        {
+            bool isBold = i % 2 == 1;
+            string[] words = parts[i].Split(' ');
+            for (int k = 0; k < words.Length; k++)
+            {
+                if (k > 0)
+                    at.X += space;
+                if (words[k].Length == 0)
+                    continue;
+                float length = ImGui.CalcTextSize(words[k]).X;
+                // A full stop right behind a bold word stays with it.
+                if (at.X + length > corner.X + width && at.X > corner.X && (k > 0 || isBold))
+                    at = new Vector2(corner.X, at.Y + line);
+                list.AddText(at, isBold ? bright : normal, words[k]);
+                if (isBold)
+                    list.AddText(at + Vector2.UnitX, bright, words[k]);
+                at.X += length;
+            }
+        }
+        ImGui.Dummy(new Vector2(width, at.Y + line - corner.Y));
+    }
+
     /// <summary>Shows a hint while the last widget is hovered.</summary>
     public static void HoverTip(string? tip)
     {
@@ -78,9 +109,9 @@ internal static class Widgets
         if (ImGui.Selectable($"{text}##{id}"))
         {
             ImGui.SetClipboardText(text);
-            (_copiedId, _copiedUntil) = (id, Environment.TickCount64 + CopiedMs);
+            (_copiedId, _copiedUntil) = (id, Clock.Now + CopiedMs);
         }
-        HoverTip(_copiedId == id && Environment.TickCount64 < _copiedUntil ? "Copied" : tip);
+        HoverTip(_copiedId == id && Clock.Now < _copiedUntil ? "Copied" : tip);
     }
 
     public static void Toggle(string label, ToggleNode node, string tip)
@@ -100,11 +131,11 @@ internal static class Widgets
         return changed;
     }
 
-    public static void Slider(string label, RangeNode<int> node, string tip)
+    public static void Slider(string label, RangeNode<int> node, string tip, string format = "%d", float width = SliderWidth)
     {
         int value = node.Value;
-        ImGui.SetNextItemWidth(SliderWidth);
-        if (ImGui.SliderInt(label, ref value, node.Min, node.Max))
+        ImGui.SetNextItemWidth(width);
+        if (ImGui.SliderInt(label, ref value, node.Min, node.Max, format))
             node.Value = Math.Clamp(value, node.Min, node.Max);
         Tip(tip);
     }

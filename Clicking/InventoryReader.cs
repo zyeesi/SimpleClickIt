@@ -3,7 +3,7 @@ namespace SimpleClickIt.Clicking;
 /// <summary>What is in the player's inventory, and whether something more fits in it.</summary>
 internal sealed class InventoryReader(GameController gameController)
 {
-    private const int RefreshMs = 100;
+    public const int RefreshMs = 100;
 
     private ServerInventory? _inventory;
     private bool[,] _taken = new bool[0, 0];
@@ -46,9 +46,9 @@ internal sealed class InventoryReader(GameController gameController)
 
     private void Refresh()
     {
-        if (Environment.TickCount64 - _refreshedAt < RefreshMs)
+        if (Clock.Now - _refreshedAt < RefreshMs)
             return;
-        _refreshedAt = Environment.TickCount64;
+        _refreshedAt = Clock.Now;
         _inventory = Read() is { Columns: > 0, Rows: > 0 } inventory ? inventory : null;
         if (_inventory == null)
             return;

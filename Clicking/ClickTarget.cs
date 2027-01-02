@@ -60,6 +60,9 @@ internal sealed record ClickTarget(LabelOnGround? Label, Element? Element, Entit
         return new RectangleF(at.X - ObjectSize, at.Y - ObjectSize, 2 * ObjectSize, 2 * ObjectSize);
     }
 
+    /// <summary>The whole label with its buttons, whichever part of it is clicked, or the same as <see cref="Area"/> for an object.</summary>
+    public RectangleF WholeArea() => Label?.Label is { } label ? label.GetClientRect() : Area();
+
     /// <summary>The currency buttons on its label.</summary>
     public LabelButtons Buttons()
     {

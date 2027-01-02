@@ -9,6 +9,15 @@ internal sealed class SettingsMenu(GameController gameController, SimpleClickItS
     /// <summary>Each step of a click takes a frame, so a click takes noticeably longer below this.</summary>
     private const int LowFps = 70;
 
+    /// <summary>Where the settings about clicking something again are in the flow chart.</summary>
+    private const int ClickStep = 7;
+
+    private const float StepSlider = 170f, BranchSlider = 130f;
+
+    private readonly FlowChart _flow = new();
+
+    // The pauses whose settings are shown, by name.
+    private readonly HashSet<string> _openPauses = [];
     private readonly MechanicsTab _mechanics = new(gameController, settings, store, finder, options);
     private readonly PriorityTab _priority = new(store);
 
@@ -36,9 +45,9 @@ internal sealed class SettingsMenu(GameController gameController, SimpleClickItS
 
     private void DrawControls()
     {
-        Widgets.Hotkey("On/Off Hotkey", settings.LazyModeDisableKey, "Turns clicking off, and on again. It is always on after a restart.");
-        Widgets.Hotkey("Hold to Pause Hotkey", settings.LazyModeHoldPauseKey,
-            "Pauses clicking for as long as this key is held.\n\nWith the same key for both, it only turns clicking on and off.");
+        Widgets.Text("This is what happens from top to bottom, over and over. Each setting is in the step that it changes. Times marked as fixed have no setting.", Widgets.NoteColor);
+        ImGui.Spacing();
+        DrawFlow();
 
         ImGui.Spacing();
         ImGui.SeparatorText("Status on Screen");
@@ -47,52 +56,173 @@ internal sealed class SettingsMenu(GameController gameController, SimpleClickItS
         Widgets.PercentSlider("Y", settings.StatusY, "From top to bottom.");
 
         ImGui.Spacing();
-        ImGui.SeparatorText("Clicking");
-        Widgets.Slider("Click Range", settings.ClickRange,
-            "Only clicks what is this close to your character. The game ignores most clicks from further away than 24.\n\nA mechanic can have a range of its own, under Edit in the Mechanics tab.");
-        ImGui.SameLine();
-        Widgets.Toggle("Show Preview##ClickDistance", settings.ShowClickDistance, "Draws a green circle of this size around your character.");
-        Widgets.Slider("Currency Range", settings.CurrencyRange,
-            "The same for the currency buttons on the labels of essences, strongboxes and chests, which work from further away.");
-        Widgets.Slider("Time Between Clicks (ms)", settings.LazyModeClickLimiting, "Higher is slower.");
+        ImGui.SeparatorText("Logging");
+        Widgets.Hotkey("Logging Hotkey", settings.LogKey,
+            "Writes down every click until you press it again, such as for one map: what was clicked and from how far away, what your character did then, and whether it worked. Clicks that were called off are in it too, with the reason.\n\nEach log is a .csv file in the folder below. It is only there to find out why something isn't clicked well.");
+        if (ImGui.Button("Open Folder##Logs"))
+            MechanicsTab.OpenFolder(logFolder);
+    }
 
-        ImGui.Spacing();
-        ImGui.SeparatorText("Clicking the Same Thing Again");
-        Widgets.Slider("Pause After a Click (ms)", settings.SameTargetWaitMs,
-            "After a click, that one thing is left alone for this long, or for 3 times your latency if that is longer, so that the game can show what the click did. Anything else can be clicked in the meantime.");
-        Widgets.Slider("Retries Before Giving Up", settings.RetriesBeforeGivingUp,
-            "How many times something is clicked while it is still there, before it gives up on it for now. For currency, only clicks that did not use any count.");
-        Widgets.Slider("Misses Before Giving Up", settings.ClickTries,
-            "How many times in a row the mouse may fail to get onto something, so that nothing is clicked, before it gives up on it for now.");
-        Widgets.Slider("Ignore After Giving Up (ms)", settings.RetryWaitMs,
-            "How long something is ignored after giving up on it, for either of the two reasons above. Anything else can be clicked in the meantime.");
+    private void DrawFlow()
+    {
+        // A setting of another step: its name, its value, and where it is.
+        string pause = $"**Pause After a Click** ({settings.SameTargetWaitMs.Value} ms, step {ClickStep})";
+        string ignored = $"**Ignore After Giving Up** ({settings.RetryWaitMs.Value} ms, step {ClickStep})";
+        bool putsBack = settings.RestoreCursorInLazyMode.Value, goesStraight = putsBack && settings.GoStraightToNext.Value;
 
-        ImGui.Spacing();
-        ImGui.SeparatorText("Mouse");
-        Widgets.ToggleSlider("Put the Mouse Back", settings.RestoreCursorInLazyMode, settings.LazyModeRestoreCursorDelayMs, "after %d ms",
-            "Moves the mouse back to where it was after each click. If you moved it in the meantime, your movement is added.");
-        DrawMouse();
+        _flow.Begin();
+        _flow.Step("Is it turned on?", isQuestion: true, DrawKeys);
+        _flow.Down("Yes");
 
-        ImGui.Spacing();
-        ImGui.SeparatorText("Pause: Panels and Windows");
-        DrawWindows();
+        _flow.Step("Does anything pause it?", isQuestion: true, DrawPauses);
+        _flow.Down("No");
 
-        ImGui.Spacing();
-        ImGui.SeparatorText("Pause: Player Actions");
-        Widgets.Toggle("While the Left Mouse Button Is Held", settings.DisableLazyModeLeftClickHeld, "");
-        Widgets.Toggle("While the Right Mouse Button Is Held", settings.DisableLazyModeRightClickHeld, "");
-        Widgets.Toggle("While Using a Skill", settings.DisableLazyModeSkillInUse, "Pauses while your character uses any skill. A dodge roll counts, walking and interacting do not.");
-        ImGui.Spacing();
-        ImGui.SeparatorText("Pause: Monsters Nearby");
+        _flow.Step("Is there something to click within range?", isQuestion: true, DrawRanges,
+            ("Several things", () => Note("The Priority tab decides which comes first. Within the same mechanic it is the one closest to your character.")));
+        _flow.Down("Yes");
+
+        _flow.Step("Move the mouse to it", isQuestion: false, DrawMove,
+            ("It is fully covered", () => Note("It is skipped for now, and the next one is tried.")));
+        _flow.Down("The mouse is there");
+
+        _flow.Step("Does your character still have a click waiting?", isQuestion: true,
+            () => Note("While your character is busy with one thing, the game remembers one more click. Another click would replace that one."),
+            ("Yes", () => Note($"It waits until your character starts on what was clicked last, but doesn't wait for it to finish. If it never starts, it goes on after {pause}.")),
+            ("It has **Wait for Interaction to Finish** (Mechanics > Edit > How to click)", () => Note("It waits until your character has finished the last thing, and nothing else is clicked until it has finished this one. On for levers by default.")));
+        _flow.Down("No");
+
+        _flow.Step("Is the mouse on it?", isQuestion: true,
+            () => Note($"Gives the game {MouseDriver.SettleMs} ms to notice the mouse, and then waits for up to {Pacing.RoundTrips} times your latency until it shows that the mouse is on it (both fixed). A currency button that it can't tell by its picture is looked for by its tooltip, for up to {ButtonClicker.SearchMs} ms (fixed)."),
+            ("The label or your mouse moved", () =>
+            {
+                Widgets.Slider("Aims per Click", settings.AimsPerClick,
+                    "It aims again right away. This is how many times it aims in total. 1 never aims again.\n\nDefault: 4", width: BranchSlider);
+                Note($"After the last one, it is left alone for {pause}.");
+            }),
+            ("The game does not see the mouse on it", () =>
+            {
+                Widgets.Slider("Misses Before Giving Up", settings.ClickTries,
+                    "How many times in a row this may happen with the same thing. Nothing is clicked when it does.\n\nDefault: 3", width: BranchSlider);
+                Note($"After the last one, it is ignored for {ignored}.");
+            }));
+        _flow.Down("Yes");
+
+        _flow.Step("Click", isQuestion: false,
+            () => Widgets.Slider("Stay After a Click", settings.StayAfterClickMs,
+                "The mouse stays on what it clicked for this long, so that the game notices the click before the mouse leaves.\n\nDefault: 20 ms", "%d ms", StepSlider),
+            ("It is still there afterwards", () =>
+            {
+                Widgets.Slider("Pause After a Click", settings.SameTargetWaitMs,
+                    "It is left alone for this long, or for 3 times your latency if that is longer, so that the game can show what the click did. Then it can be clicked again. Anything else can be clicked in the meantime.\n\nDefault: 200 ms",
+                    "%d ms", BranchSlider);
+                Widgets.Slider("Retries Before Giving Up", settings.RetriesBeforeGivingUp,
+                    "How many times it is clicked while it is still there. For currency, only clicks that did not use any count.\n\nDefault: 5", width: BranchSlider);
+                Widgets.Slider("Ignore After Giving Up", settings.RetryWaitMs,
+                    "How long it is ignored after the last retry, or after too many misses. Anything else can be clicked in the meantime.\n\nDefault: 2000 ms",
+                    "%d ms", BranchSlider);
+            }));
+        _flow.Down("Clicked");
+
+        _flow.Step("Where does the mouse go?", isQuestion: true, DrawAfterClick,
+            ("There is more to click", () => Note(goesStraight ? "The mouse goes straight on with step 3."
+                : putsBack ? "The mouse goes back first. Once your character starts on what was clicked last, it goes on with step 2."
+                : "Once your character starts on what was clicked last, it goes on with step 2 from where the mouse is.")),
+            ("Nothing more to click", () => Note(putsBack ? "The mouse goes back to where you had it, plus what you moved it in the meantime." : "The mouse stays where it is.")));
+        _flow.Back(2);
+    }
+
+    private static void Note(string text) => Widgets.RichText(text, Widgets.NoteColor);
+
+    private void DrawKeys()
+    {
+        Widgets.Hotkey("On/Off Hotkey", settings.LazyModeDisableKey, "Turns clicking off, and on again. It is always on after a restart.");
+        Widgets.Hotkey("Hold to Pause Hotkey", settings.LazyModeHoldPauseKey,
+            "Pauses clicking for as long as this key is held.\n\nWith the same key for both, it only turns clicking on and off.");
+    }
+
+    /// <summary>Something that can pause clicking. It is in one of two columns, as in the Mechanics tab.</summary>
+    /// <param name="Details">Its own settings, or null when there are none.</param>
+    private sealed record Pause(string Name, ToggleNode Node, string Tip, Action? Details = null);
+
+    private IEnumerable<Pause> Pauses()
+    {
+        string openPanel = gate.OpenPanel() is { } panel ? $" (now: {panel})" : "";
+        return
+        [
+            new($"Panel Open{openPanel}", settings.BlockOnOpenPanels,
+                "Left and right panels, full screen panels such as the atlas or the passive tree, and dialogs."),
+            new("Mouse Outside the Game", settings.VerifyCursorInGameWindowBeforeClick, "The mouse is not in the game window, such as on a second screen."),
+            new("Left Mouse Button Held", settings.DisableLazyModeLeftClickHeld, ""),
+            new("Right Mouse Button Held", settings.DisableLazyModeRightClickHeld, ""),
+            new("Using a Skill", settings.DisableLazyModeSkillInUse, "Any skill of your character. A dodge roll counts, walking and interacting do not."),
+            new("Sprinting", settings.PauseWhileSprinting, "Hardly anything can be picked up while sprinting."),
+            new("Grace Period", settings.PauseInGracePeriod, "The time after entering an area in which monsters leave you alone. A click ends it."),
+            new("Locked Chest on Screen", settings.PauseNearLockedChests, "Some chests need a key. While one of those is on screen, this pauses everything, instead of only skipping that chest.\n\nIt comes from the previous plugin, and I'm too lazy to fix it for now."),
+            new("Monsters Nearby", settings.PauseNearMonsters, $"{MonsterSummary()}\n\nClick it to change this.", DrawMonsters),
+            new("Low Life, ES or Mana", settings.PauseOnLowVitals, $"{VitalSummary()}\n\nClick it to change this.", DrawVitals)
+        ];
+    }
+
+    private void DrawPauses()
+    {
+        Note("When something does, also halfway through a click, nothing is clicked and the mouse goes back. The arrows move something to the other column.");
+        Note($"Skills and held mouse buttons are checked in every frame, open panels every {ClickGate.RefreshMs} ms and once more right before a click, whether the mouse is in the game before each new target, and the rest every {LazyBlocker.RefreshMs} ms (fixed).");
+        List<Pause> pauses = [.. Pauses()];
+        Pause? moved = null;
+        if (ImGui.BeginTable("Pauses", 2, ImGuiTableFlags.SizingStretchSame | ImGuiTableFlags.BordersOuter | ImGuiTableFlags.BordersInnerV))
+        {
+            ImGui.TableNextRow();
+            MechanicsTab.Header(0, "Pauses", Widgets.ClickHeader);
+            MechanicsTab.Header(1, "Doesn't Pause", Widgets.DontClickHeader);
+            ImGui.TableNextRow();
+            foreach (bool isOn in new[] { true, false })
+            {
+                ImGui.TableSetColumnIndex(isOn ? 0 : 1);
+                foreach (Pause pause in pauses.Where(pause => pause.Node.Value == isOn))
+                {
+                    string name = pause.Details == null ? pause.Name : $"{pause.Name} [{(_openPauses.Contains(pause.Name) ? "^" : "v")}]";
+                    (bool isMoved, bool isClicked) = Widgets.TransferRow(name, $"Pause{pause.Name}", isOn, "Move only this", pause.Tip);
+                    if (isMoved)
+                        moved = pause;
+                    if (isClicked && pause.Details != null && !_openPauses.Remove(pause.Name))
+                        _openPauses.Add(pause.Name);
+                }
+            }
+            ImGui.EndTable();
+        }
+
+        foreach (Pause pause in pauses.Where(pause => pause.Details != null && _openPauses.Contains(pause.Name)))
+        {
+            ImGui.SeparatorText(pause.Name);
+            ImGui.BeginDisabled(!pause.Node.Value);
+            pause.Details!();
+            ImGui.EndDisabled();
+        }
+
+        ImGui.SeparatorText("Always Pauses");
+        foreach (string text in new[] { "You are dead", "You are in a town or hideout", "The game is paused, loading or not in front", "The chat or the game's options are open" })
+        {
+            ImGui.Bullet();
+            Note(text);
+        }
+
+        // Only now, because it moves a row to the other column.
+        if (moved != null)
+            moved.Node.Value = !moved.Node.Value;
+    }
+
+    private void DrawMonsters()
+    {
         if (ImGui.BeginTable("MonsterRules", 5, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoHostExtendX))
         {
             DrawMonsterRules();
             ImGui.EndTable();
         }
-        Widgets.Text("A count of 0 turns a rule off.", Widgets.NoteColor);
+        Note("A count of 0 turns a rule off. An entry can ignore monsters with **Bypass Monsters Nearby** (Mechanics > Edit > How to click).");
+    }
 
-        ImGui.Spacing();
-        ImGui.SeparatorText("Pause: Life, Energy Shield and Mana");
+    private void DrawVitals()
+    {
         if (ImGui.BeginTable("VitalRules", 6, ImGuiTableFlags.SizingFixedFit | ImGuiTableFlags.NoHostExtendX))
         {
             Life? vitals = gameController.InGame && gameController.Player?.TryGetComponent(out Life life) == true ? life : null;
@@ -101,16 +231,96 @@ internal sealed class SettingsMenu(GameController gameController, SimpleClickItS
             VitalRule("Mana", settings.LazyModeManaPercent, settings.LazyModeManaFlat, vitals?.MaxMana);
             ImGui.EndTable();
         }
-        ImGui.Spacing();
-        ImGui.Separator();
-        Widgets.Text("Being dead, the grace period after entering an area, sprinting, a ritual in progress and a locked chest on screen always pause clicking.", Widgets.NoteColor);
+        Note("An entry can ignore these with **Bypass Life, ES and Mana** (Mechanics > Edit > How to click).");
+    }
 
-        ImGui.Spacing();
-        ImGui.SeparatorText("Reach Log");
-        Widgets.Hotkey("Reach Log Hotkey", settings.ReachLogKey,
-            "Starts a log of how far away things are when they are clicked, and what your character does then. Press it again to stop.\n\nSet the Click Range higher, such as 50, to also log what is out of reach.");
-        if (ImGui.Button("Open Folder##ReachLog"))
-            MechanicsTab.OpenFolder(logFolder);
+    private string MonsterSummary()
+    {
+        (string Name, int Count, int Distance)[] rules =
+        [
+            ("Normal", settings.LazyModeNormalMonsterBlockCount, settings.LazyModeNormalMonsterBlockDistance),
+            ("Magic", settings.LazyModeMagicMonsterBlockCount, settings.LazyModeMagicMonsterBlockDistance),
+            ("Rare", settings.LazyModeRareMonsterBlockCount, settings.LazyModeRareMonsterBlockDistance),
+            ("Unique", settings.LazyModeUniqueMonsterBlockCount, settings.LazyModeUniqueMonsterBlockDistance)
+        ];
+        return Summary(rules.Where(rule => rule.Count > 0).Select(rule => $"{rule.Count} {rule.Name} within {rule.Distance}"));
+    }
+
+    private string VitalSummary()
+    {
+        (string Name, int Percent, int Flat)[] rules =
+        [
+            ("Life", settings.LazyModeLifePercent.Value, settings.LazyModeLifeFlat.Value),
+            ("Energy Shield", settings.LazyModeEnergyShieldPercent.Value, settings.LazyModeEnergyShieldFlat.Value),
+            ("Mana", settings.LazyModeManaPercent.Value, settings.LazyModeManaFlat.Value)
+        ];
+        return Summary(rules.Where(rule => rule.Percent > 0 || rule.Flat > 0)
+            .Select(rule => $"{rule.Name} below {(rule.Percent > 0 ? $"{rule.Percent}%" : "")}{(rule is { Percent: > 0, Flat: > 0 } ? " or " : "")}{(rule.Flat > 0 ? rule.Flat : "")}"));
+    }
+
+    private static string Summary(IEnumerable<string> rules) => string.Join(", ", rules) is { Length: > 0 } text ? text : "off";
+
+    private void DrawRanges()
+    {
+        Widgets.Slider("Interact Range", settings.ClickRange,
+            "How close your character has to be to pick something up, open it or use it. The game ignores most clicks from further away than 24.\n\nA mechanic can have a range of its own, under Edit in the Mechanics tab.\n\nDefault: 24", width: StepSlider);
+        ImGui.SameLine();
+        Widgets.Toggle("Preview##ClickDistance", settings.ShowClickDistance, "Draws a green circle of this size around your character.");
+        Widgets.Slider("Currency Button Range", settings.CurrencyRange,
+            "How close your character has to be to click the currency buttons on the labels of essences, strongboxes and chests. They work from further away than opening does.\n\nDefault: 72", width: StepSlider);
+        Widgets.Toggle("Click Near Mouse", settings.OnlyNearMouse,
+            "Only clicks a label or object once it comes within the Mouse Radius, so you choose what is clicked by moving your mouse near it. It also has to be within the range of your character above.\n\nWhen off, everything within range of your character is clicked, wherever your mouse is.\n\nDefault: off");
+        ImGui.Indent();
+        ImGui.BeginDisabled(!settings.OnlyNearMouse.Value);
+        Widgets.Slider("Mouse Radius", settings.NearMouseRadius,
+            "How far from your mouse a label or object can be, in the same units as the Interact Range. It is enough when the edge of a label is within it.\n\nDefault: 15", width: StepSlider);
+        ImGui.SameLine();
+        Widgets.Toggle("Preview##MouseRadius", settings.ShowMouseRadius, "Draws a light blue circle of this size around your mouse.");
+        ImGui.EndDisabled();
+        ImGui.Unindent();
+        Note($"When nothing was clicked, it looks again after {ClickLoop.IdleMs} ms (fixed). Items that don't fit in your inventory are left out, which is read every {InventoryReader.RefreshMs} ms (fixed).");
+
+        ImGui.SeparatorText("Exception");
+        ImGui.Bullet();
+        Note($"During a ritual, it also has to be within {RitualCircle.Radius} of the altar (fixed), which is inside of the circle. Labels outside of it still show, but you can't click them until the ritual is over.");
+    }
+
+    private void DrawMove()
+    {
+        Widgets.Toggle("Random Click Position", settings.RandomiseClickPosition,
+            "Clicks a random spot on the part of the label that nothing covers. When off, it always clicks the centre, or the closest visible spot to it.\n\nDefault: on");
+        Widgets.Toggle("Click the Closest Part of a Label", settings.ClickNearestPart,
+            "Clicks a label at the visible part that is closest to your mouse, so that the mouse doesn't travel across the whole label first. With Random Click Position on, it clicks a random spot around there.\n\nThis only changes where a label is clicked, not which one.\n\nDefault: on");
+        SmoothMouseSettings smooth = settings.SmoothMouse;
+        Widgets.Toggle("Smooth Mouse Movement", smooth.Enabled,
+            "Glides the mouse to what it clicks and back, instead of jumping. What you move the mouse in the meantime is added, so it ends up where you were going.\n\nYour mouse is away from where you aim for longer than with jumps.\n\nDefault: on");
+        ImGui.Indent();
+        ImGui.BeginDisabled(!smooth.Enabled.Value);
+        Widgets.Slider("Move Time", smooth.MoveTimeMs,
+            "How long the way to a target takes when it is far away, which is half the height of the game window or more. A shorter way takes less, down to half of this.\n\nDefault: 40 ms", "%d ms", StepSlider);
+        Widgets.Slider("Curve", smooth.Curve,
+            "How much the way can bend to the side, in percent of its length. Each one bends a little differently. 0 is a straight line.\n\nDefault: 6%", "%d%%", StepSlider);
+        Widgets.Slider("Overshoot", smooth.Overshoot,
+            "How far the mouse goes past the target before it comes back to it, in percent of the way. It only clicks once it is back on the target. 0 goes straight to it.\n\nDefault: 0%", "%d%%", StepSlider);
+        ImGui.EndDisabled();
+        ImGui.Unindent();
+        Note("Once the mouse is there, it moves along with the target in every frame until it has clicked, so it stays on it while you run. What you move the mouse in the meantime is added when it goes back.");
+    }
+
+    private void DrawAfterClick()
+    {
+        Widgets.Toggle("Put the Mouse Back", settings.RestoreCursorInLazyMode,
+            "Moves the mouse back to where it was after a click. If you moved it in the meantime, your movement is added.\n\nDefault: on");
+        ImGui.Indent();
+        ImGui.BeginDisabled(!settings.RestoreCursorInLazyMode.Value);
+        Widgets.Toggle("Go Straight to the Next Target", settings.GoStraightToNext,
+            "With several things to click, the mouse goes from one to the next and is only put back after the last one. When off, it is put back after each click.\n\nOnly used with Put the Mouse Back on.\n\nDefault: on");
+        ImGui.BeginDisabled(!settings.SmoothMouse.Enabled.Value);
+        Widgets.Slider("Smooth Mouse Return Time", settings.SmoothMouse.ReturnTimeMs,
+            "How long the mouse takes to glide back when it is far, which is half the height of the game window or more. A shorter way takes less, down to half of this.\n\nOnly used with Smooth Mouse Movement (step 4) on.\n\nDefault: 40 ms", "%d ms", StepSlider);
+        ImGui.EndDisabled();
+        ImGui.EndDisabled();
+        ImGui.Unindent();
     }
 
     private void DrawMonsterRules()
@@ -171,32 +381,5 @@ internal sealed class SettingsMenu(GameController gameController, SimpleClickItS
         ImGui.TableNextColumn();
         ImGui.TextDisabled("(?)");
         Widgets.HoverTip("Pauses clicking while it is lower than this. 0 is ignored. With both set, whichever is lower counts.");
-    }
-
-    private void DrawWindows()
-    {
-        Widgets.Toggle("Stop While a Panel Is Open", settings.BlockOnOpenPanels,
-            "No clicks while any panel is open: left and right panels, full screen panels such as the atlas or the passive tree, and dialogs.\n\nA paused game and the chat always stop clicking, whether this is on or off.");
-        if (gate.OpenPanel() is { } panel)
-        {
-            // Behind the toggle, so that nothing below it moves when a panel opens.
-            ImGui.SameLine();
-            Widgets.Text($"Open right now: {panel}", Widgets.HelpColor, wrap: false);
-        }
-        Widgets.Toggle("Only While the Mouse Is in the Game Window", settings.VerifyCursorInGameWindowBeforeClick,
-            "No clicks while the mouse is outside of the game window, such as on a second screen.");
-    }
-
-    private void DrawMouse()
-    {
-        Widgets.Toggle("Random Click Position", settings.RandomiseClickPosition,
-            "Clicks a random spot on the part of the label that nothing covers. When off, it always clicks the centre, or the closest visible spot to it.");
-        Widgets.Toggle("Click Near the Mouse", settings.ClickNearMouse,
-            "Moves to the visible part of the label that is closest to where the mouse is, instead of its centre. With Random Click Position on, it clicks a random spot around there.\n\nWhat is clicked first still goes by the priority list.");
-        Widgets.Toggle("Humanise Mouse Movement", settings.HumaniseMouseMovement,
-            "Moves the mouse along a slight curve with a smooth start and stop, at the pace of your Windows pointer speed. When off, it jumps.");
-        Widgets.ToggleSlider("Random Delay", settings.RandomiseClickTiming, settings.RandomClickDelayMs, "up to %d ms", "Waits a random time before each click.");
-        Widgets.Slider("Aims per Click", settings.AimsPerClick,
-            "When a label or your mouse moves so that the mouse is no longer on the target, it aims at it again right away. This is how many times it aims in total before it leaves the target for now. 1 never aims again.");
     }
 }
